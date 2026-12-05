@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="52%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="plateShine" x1="20%" y1="15%" x2="80%" y2="85%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#ECFDF5" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed square background (iOS applies rounded corners automatically) -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- Outer plate ring (fits safely inside maskable 80% zone) -->
+  <circle cx="256" cy="256" r="154" fill="none" stroke="url(#plateShine)" stroke-width="24"/>
+  <!-- Subtle inner plate rim -->
+  <circle cx="256" cy="256" r="118" fill="none" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="7"/>
+  <!-- Botanical leaf centered on the plate -->
+  <path d="M188 318 C184 236, 240 184, 330 184 C328 272, 276 326, 188 318 Z" fill="#FFFFFF"/>
+  <!-- Leaf stem and center vein cut -->
+  <path d="M174 332 C206 300, 248 258, 304 210" fill="none" stroke="#0F9F85" stroke-width="14" stroke-linecap="round"/>
+  <path d="M174 332 L195 311" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>
+</svg>

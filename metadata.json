@@ -1,0 +1,6 @@
+{
+  "name": "My Meals",
+  "description": "Offline-first mobile food macro tracker for everyday Indian and global foods.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
