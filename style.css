@@ -191,25 +191,25 @@ button {
   display: none;
 }
 
-/* Keep Today header, macro summary, and action buttons fixed while only meals scroll */
+/* Keep headers, summary, search, and filters fixed across all tabs while only list sections scroll */
 @media (min-height: 500px) {
-  html.today-lock,
-  body.today-lock {
+  html,
+  body {
     height: 100vh;
     height: 100dvh;
     overflow: hidden;
   }
 
-  body.today-lock {
+  body {
     display: flex;
     flex-direction: column;
   }
 
-  body.today-lock .storage-banner {
+  .storage-banner {
     flex-shrink: 0;
   }
 
-  body.today-lock .app-shell {
+  .app-shell {
     flex: 1;
     min-height: 0;
     display: flex;
@@ -218,7 +218,7 @@ button {
     padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
   }
 
-  body.today-lock #tab-today.active {
+  .tab-panel.active {
     display: flex;
     flex-direction: column;
     flex: 1;
@@ -226,13 +226,18 @@ button {
     overflow: hidden;
   }
 
-  body.today-lock #tab-today > .page-header,
-  body.today-lock #tab-today > #todaySummaryMount,
-  body.today-lock #tab-today > .quick-actions {
+  .tab-panel > .page-header,
+  #todaySummaryMount,
+  .quick-actions,
+  .context-bar,
+  .search-wrap,
+  .category-strip {
     flex-shrink: 0;
   }
 
-  body.today-lock #todayMealsMount {
+  #todayMealsMount,
+  #foodsListMount,
+  #historyListMount {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -819,6 +824,10 @@ button {
   margin-bottom: 4px;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+}
+
+.category-strip[hidden] {
+  display: none;
 }
 
 .category-strip::-webkit-scrollbar {

@@ -2377,12 +2377,6 @@
   }
 
   /* ==================== TAB NAVIGATION ==================== */
-  function syncTodayScrollLock() {
-    const isToday = activeTab === 'today';
-    document.documentElement.classList.toggle('today-lock', isToday);
-    document.body.classList.toggle('today-lock', isToday);
-  }
-
   function switchTab(tabName) {
     activeTab = tabName;
     ['today', 'foods', 'history'].forEach((t) => {
@@ -2399,16 +2393,18 @@
       }
     });
 
-    syncTodayScrollLock();
-
     if (tabName === 'today') {
       renderToday();
       const mealsEl = document.getElementById('todayMealsMount');
       if (mealsEl) mealsEl.scrollTop = 0;
     } else if (tabName === 'foods') {
       renderFoods();
+      const foodsEl = document.getElementById('foodsListMount');
+      if (foodsEl) foodsEl.scrollTop = 0;
     } else if (tabName === 'history') {
       renderHistory();
+      const historyEl = document.getElementById('historyListMount');
+      if (historyEl) historyEl.scrollTop = 0;
     }
 
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -2563,14 +2559,20 @@
     // Foods tab events
     const searchInput = document.getElementById('foodSearchInput');
     const clearSearchBtn = document.getElementById('clearSearchBtn');
+    const resetFoodsScroll = () => {
+      const foodsEl = document.getElementById('foodsListMount');
+      if (foodsEl) foodsEl.scrollTop = 0;
+    };
     searchInput.addEventListener('input', () => {
       searchQuery = searchInput.value;
       renderFoods();
+      resetFoodsScroll();
     });
     clearSearchBtn.addEventListener('click', () => {
       searchQuery = '';
       searchInput.value = '';
       renderFoods();
+      resetFoodsScroll();
       searchInput.focus();
     });
 
@@ -2589,6 +2591,7 @@
       if (!btn) return;
       selectedCategory = btn.dataset.selectCat;
       renderFoods();
+      resetFoodsScroll();
     });
 
     document.getElementById('foodsListMount').addEventListener('click', (e) => {
@@ -2728,7 +2731,6 @@
     currentTodayKey = getLocalDateKey();
     preventAppZoom();
     bindEvents();
-    syncTodayScrollLock();
     renderAll();
     registerServiceWorker();
   }
