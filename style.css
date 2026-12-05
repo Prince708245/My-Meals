@@ -191,6 +191,57 @@ button {
   display: none;
 }
 
+/* Keep Today header, macro summary, and action buttons fixed while only meals scroll */
+@media (min-height: 500px) {
+  html.today-lock,
+  body.today-lock {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  body.today-lock {
+    display: flex;
+    flex-direction: column;
+  }
+
+  body.today-lock .storage-banner {
+    flex-shrink: 0;
+  }
+
+  body.today-lock .app-shell {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
+  }
+
+  body.today-lock #tab-today.active {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  body.today-lock #tab-today > .page-header,
+  body.today-lock #tab-today > #todaySummaryMount,
+  body.today-lock #tab-today > .quick-actions {
+    flex-shrink: 0;
+  }
+
+  body.today-lock #todayMealsMount {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    padding-bottom: 24px;
+  }
+}
+
 /* ==================== HEADER ==================== */
 .page-header {
   display: flex;

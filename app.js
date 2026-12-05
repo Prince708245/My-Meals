@@ -1016,6 +1016,8 @@
       return;
     }
 
+    const prevScrollTop = mealsMount.scrollTop;
+
     mealsMount.innerHTML = meals
       .map((meal) => {
         const mt = sumItemListMacros(meal.items);
@@ -1095,6 +1097,8 @@
         `;
       })
       .join('');
+
+    mealsMount.scrollTop = prevScrollTop;
   }
 
   /* ==================== RENDER FOODS TAB ==================== */
@@ -2373,6 +2377,12 @@
   }
 
   /* ==================== TAB NAVIGATION ==================== */
+  function syncTodayScrollLock() {
+    const isToday = activeTab === 'today';
+    document.documentElement.classList.toggle('today-lock', isToday);
+    document.body.classList.toggle('today-lock', isToday);
+  }
+
   function switchTab(tabName) {
     activeTab = tabName;
     ['today', 'foods', 'history'].forEach((t) => {
@@ -2389,9 +2399,17 @@
       }
     });
 
-    if (tabName === 'today') renderToday();
-    else if (tabName === 'foods') renderFoods();
-    else if (tabName === 'history') renderHistory();
+    syncTodayScrollLock();
+
+    if (tabName === 'today') {
+      renderToday();
+      const mealsEl = document.getElementById('todayMealsMount');
+      if (mealsEl) mealsEl.scrollTop = 0;
+    } else if (tabName === 'foods') {
+      renderFoods();
+    } else if (tabName === 'history') {
+      renderHistory();
+    }
 
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
@@ -2710,6 +2728,7 @@
     currentTodayKey = getLocalDateKey();
     preventAppZoom();
     bindEvents();
+    syncTodayScrollLock();
     renderAll();
     registerServiceWorker();
   }
