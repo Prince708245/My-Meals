@@ -1222,12 +1222,16 @@
     const mountEl = document.getElementById('foodsListMount');
     const clearBtn = document.getElementById('clearSearchBtn');
     const sortSelect = document.getElementById('foodSortSelect');
+    const sortBtnWrap = document.getElementById('sortBtnWrap');
     const banner = document.getElementById('targetMealBanner');
     const bannerText = document.getElementById('targetMealBannerText');
     if (!mountEl || !stripEl) return;
 
     if (sortSelect && sortSelect.value !== selectedSort) {
       sortSelect.value = selectedSort;
+    }
+    if (sortBtnWrap) {
+      sortBtnWrap.classList.toggle('active', selectedSort !== 'default');
     }
 
     const allFoods = getAllFoods();
@@ -1268,8 +1272,12 @@
       const countText = matches.length === 1 ? '1 result' : `${matches.length} results`;
       const sortSuffix =
         selectedSort !== 'default' ? ` · ${SORT_LABELS[selectedSort] || ''}` : '';
+      const headingHtml =
+        selectedSort !== 'default'
+          ? `<div class="section-heading-row"><h2 class="section-heading">${esc(countText + sortSuffix)}</h2><button type="button" class="sort-reset-btn" data-reset-sort="1">Reset</button></div>`
+          : `<h2 class="section-heading">${esc(countText)}</h2>`;
       mountEl.innerHTML = `
-        <h2 class="section-heading">${esc(countText + sortSuffix)}</h2>
+        ${headingHtml}
         <div class="card">
           <ul class="food-list">${matches.map((f) => renderFoodRowHtml(f, selectedSort)).join('')}</ul>
         </div>
@@ -1299,7 +1307,10 @@
       const scopeLabel = selectedCategory === 'All' ? 'All foods' : selectedCategory;
       const sortLabel = SORT_LABELS[selectedSort] || selectedSort;
       mountEl.innerHTML = `
-        <h2 class="section-heading">${esc(scopeLabel)} · ${esc(sortLabel)} (${sorted.length})</h2>
+        <div class="section-heading-row">
+          <h2 class="section-heading">${esc(scopeLabel)} · ${esc(sortLabel)} (${sorted.length})</h2>
+          <button type="button" class="sort-reset-btn" data-reset-sort="1">Reset</button>
+        </div>
         <div class="card">
           <ul class="food-list">${sorted.map((f) => renderFoodRowHtml(f, selectedSort)).join('')}</ul>
         </div>
@@ -2721,6 +2732,13 @@
     }
 
     document.getElementById('foodsListMount').addEventListener('click', (e) => {
+      const resetSortBtn = e.target.closest('[data-reset-sort]');
+      if (resetSortBtn) {
+        selectedSort = 'default';
+        renderFoods();
+        resetFoodsScroll();
+        return;
+      }
       const foodBtn = e.target.closest('[data-open-food]');
       if (foodBtn) {
         openFoodDetailSheet(foodBtn.dataset.openFood);
