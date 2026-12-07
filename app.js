@@ -1912,86 +1912,102 @@
 
   /* ==================== FAVOURITE MEALS SHEET ==================== */
   function openFavouritesSheet() {
-    openSheet('Favourite meals', (body) => {
-      const renderContent = () => {
-        if (state.favorites.length === 0) {
-          body.innerHTML = `
-            <div class="sheet-group empty-card">
-              <h3 class="empty-title">No favourite meals yet</h3>
-              <p class="empty-desc" style="margin-bottom:0;">
-                Expand any meal on Today and tap "Save favourite" so you can add it again in one tap.
-              </p>
-            </div>
-          `;
-          return;
-        }
+    let cleanupListener = null;
+    openSheet(
+      'Favourite meals',
+      (body) => {
+        let adding = false;
 
-        body.innerHTML = state.favorites
-          .map((fav) => {
-            const totals = sumItemListMacros(fav.items);
-            const names = fav.items.map((i) => i.name).join(', ');
-            return `
-              <div class="sheet-group">
-                <div class="meal-title-row" style="justify-content:space-between;">
-                  <strong style="font-size:16px;">${esc(fav.name)}</strong>
-                  <span class="tabular" style="font-weight:700;">${esc(fmtKcal(totals.kcal))} kcal</span>
-                </div>
-                <div class="meal-macro-line tabular" style="margin-top:4px;">
-                  <span class="color-protein">P ${esc(fmtMacro(totals.protein))}g</span>
-                  <span class="color-carbs">C ${esc(fmtMacro(totals.carbs))}g</span>
-                  <span class="color-fat">F ${esc(fmtMacro(totals.fat))}g</span>
-                  <span class="color-fiber">Fib ${esc(fmtMacro(totals.fiber))}g</span>
-                </div>
-                <p class="settings-note" style="margin-top:6px;">${esc(names)}</p>
-                <div class="notice-actions" style="margin-top:12px;">
-                  <button type="button" class="btn btn-primary" data-add-fav="${esc(fav.id)}">Add to Today</button>
-                  <button type="button" class="btn btn-danger" data-del-fav="${esc(fav.id)}">Delete</button>
-                </div>
+        const renderContent = () => {
+          if (state.favorites.length === 0) {
+            body.innerHTML = `
+              <div class="sheet-group empty-card">
+                <h3 class="empty-title">No favourite meals yet</h3>
+                <p class="empty-desc" style="margin-bottom:0;">
+                  Expand any meal on Today and tap "Save favourite" so you can add it again in one tap.
+                </p>
               </div>
             `;
-          })
-          .join('');
-      };
+            return;
+          }
 
-      body.addEventListener('click', async (e) => {
-        const addBtn = e.target.closest('[data-add-fav]');
-        if (addBtn) {
-          const fav = state.favorites.find((f) => f.id === addBtn.dataset.addFav);
-          if (!fav) return;
-          const day = getDayRecord(currentTodayKey, true);
-          day.meals.push({
-            id: uid('m'),
-            name: fav.name,
-            expanded: true,
-            items: cloneSnapshotItems(fav.items)
-          });
-          saveState();
-          renderToday();
-          closeSheet();
-          showToast(`Added "${fav.name}" to Today`);
-          return;
+          body.innerHTML = state.favorites
+            .map((fav) => {
+              const totals = sumItemListMacros(fav.items);
+              const names = fav.items.map((i) => i.name).join(', ');
+              return `
+                <div class="sheet-group">
+                  <div class="meal-title-row" style="justify-content:space-between;">
+                    <strong style="font-size:16px;">${esc(fav.name)}</strong>
+                    <span class="tabular" style="font-weight:700;">${esc(fmtKcal(totals.kcal))} kcal</span>
+                  </div>
+                  <div class="meal-macro-line tabular" style="margin-top:4px;">
+                    <span class="color-protein">P ${esc(fmtMacro(totals.protein))}g</span>
+                    <span class="color-carbs">C ${esc(fmtMacro(totals.carbs))}g</span>
+                    <span class="color-fat">F ${esc(fmtMacro(totals.fat))}g</span>
+                    <span class="color-fiber">Fib ${esc(fmtMacro(totals.fiber))}g</span>
+                  </div>
+                  <p class="settings-note" style="margin-top:6px;">${esc(names)}</p>
+                  <div class="notice-actions" style="margin-top:12px;">
+                    <button type="button" class="btn btn-primary" data-add-fav="${esc(fav.id)}">Add to Today</button>
+                    <button type="button" class="btn btn-danger" data-del-fav="${esc(fav.id)}">Delete</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+        };
+
+        const onBodyClick = async (e) => {
+          const addBtn = e.target.closest('[data-add-fav]');
+          if (addBtn) {
+            if (adding) return;
+            const fav = state.favorites.find((f) => f.id === addBtn.dataset.addFav);
+            if (!fav) return;
+            adding = true;
+            const day = getDayRecord(currentTodayKey, true);
+            day.meals.push({
+              id: uid('m'),
+              name: fav.name,
+              expanded: true,
+              items: cloneSnapshotItems(fav.items)
+            });
+            saveState();
+            renderToday();
+            closeSheet();
+            showToast(`Added "${fav.name}" to Today`);
+            return;
+          }
+
+          const delBtn = e.target.closest('[data-del-fav]');
+          if (delBtn) {
+            const fav = state.favorites.find((f) => f.id === delBtn.dataset.delFav);
+            if (!fav) return;
+            const ok = await openConfirmDialog({
+              title: 'Delete favourite?',
+              message: `Remove "${fav.name}" from favourite meals?`,
+              confirmLabel: 'Delete',
+              destructive: true
+            });
+            if (!ok) return;
+            state.favorites = state.favorites.filter((f) => f.id !== fav.id);
+            saveState();
+            renderContent();
+            showToast('Favourite deleted');
+          }
+        };
+
+        body.addEventListener('click', onBodyClick);
+        cleanupListener = () => body.removeEventListener('click', onBodyClick);
+        renderContent();
+      },
+      () => {
+        if (cleanupListener) {
+          cleanupListener();
+          cleanupListener = null;
         }
-
-        const delBtn = e.target.closest('[data-del-fav]');
-        if (delBtn) {
-          const fav = state.favorites.find((f) => f.id === delBtn.dataset.delFav);
-          if (!fav) return;
-          const ok = await openConfirmDialog({
-            title: 'Delete favourite?',
-            message: `Remove "${fav.name}" from favourite meals?`,
-            confirmLabel: 'Delete',
-            destructive: true
-          });
-          if (!ok) return;
-          state.favorites = state.favorites.filter((f) => f.id !== fav.id);
-          saveState();
-          renderContent();
-          showToast('Favourite deleted');
-        }
-      });
-
-      renderContent();
-    });
+      }
+    );
   }
 
   /* ==================== HISTORY DAY DETAIL SHEET ==================== */
