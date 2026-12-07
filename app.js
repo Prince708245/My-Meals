@@ -37,6 +37,7 @@
   let currentTodayKey = getLocalDateKey();
   let activeTab = 'today';
   let selectedCategory = 'All';
+  let selectedSort = 'default';
   let searchQuery = '';
   let targetMealId = null; // When user taps "+ Add food" from a specific meal
   let deferredInstallPrompt = null;
@@ -1102,7 +1103,60 @@
   }
 
   /* ==================== RENDER FOODS TAB ==================== */
-  function renderFoodRowHtml(food) {
+  const SORT_LABELS = {
+    default: 'Default',
+    'protein-dense': 'Most protein per kcal',
+    'protein-high': 'Highest protein',
+    'fiber-high': 'Highest fiber',
+    'carbs-low': 'Lowest carbs',
+    'carbs-high': 'Highest carbs',
+    'fat-low': 'Lowest fat',
+    'fat-high': 'Highest fat',
+    'kcal-low': 'Lowest calories',
+    'kcal-high': 'Highest calories'
+  };
+
+  function getProteinPer100Kcal(food) {
+    const kcal = safeNum(food.per100g.kcal);
+    const protein = safeNum(food.per100g.protein);
+    if (kcal <= 0 || protein <= 0) return -1;
+    return (protein / kcal) * 100;
+  }
+
+  function sortFoodsList(list, sortKey) {
+    if (!sortKey || sortKey === 'default') return list;
+    const copy = list.slice();
+    copy.sort((a, b) => {
+      const pa = a.per100g;
+      const pb = b.per100g;
+      let diff = 0;
+      if (sortKey === 'protein-dense') {
+        diff = getProteinPer100Kcal(b) - getProteinPer100Kcal(a);
+        if (diff === 0) diff = safeNum(pb.protein) - safeNum(pa.protein);
+      } else if (sortKey === 'protein-high') {
+        diff = safeNum(pb.protein) - safeNum(pa.protein);
+      } else if (sortKey === 'fiber-high') {
+        diff = safeNum(pb.fiber) - safeNum(pa.fiber);
+      } else if (sortKey === 'carbs-low') {
+        diff = safeNum(pa.carbs) - safeNum(pb.carbs);
+      } else if (sortKey === 'carbs-high') {
+        diff = safeNum(pb.carbs) - safeNum(pa.carbs);
+      } else if (sortKey === 'fat-low') {
+        diff = safeNum(pa.fat) - safeNum(pb.fat);
+      } else if (sortKey === 'fat-high') {
+        diff = safeNum(pb.fat) - safeNum(pa.fat);
+      } else if (sortKey === 'kcal-low') {
+        diff = safeNum(pa.kcal) - safeNum(pb.kcal);
+      } else if (sortKey === 'kcal-high') {
+        diff = safeNum(pb.kcal) - safeNum(pa.kcal);
+      }
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name);
+    });
+    return copy;
+  }
+
+  function renderFoodRowHtml(food, sortKey) {
     const stateLabel = getFoodStateLabel(food);
     const p = food.per100g;
     const tagParts = [];
@@ -1114,6 +1168,28 @@
       tagParts.push('<span class="label-tag">label</span>');
     }
 
+    let rightValHtml = `<div class="food-row-kcal">${esc(fmtKcal(p.kcal))}</div><div class="food-row-per">kcal / 100g</div>`;
+    let showKcalInMeta = false;
+
+    if (sortKey === 'protein-dense') {
+      const pPer100Kcal = getProteinPer100Kcal(food);
+      const valText = pPer100Kcal > 0 ? `${fmtMacro(pPer100Kcal)}g` : '0g';
+      rightValHtml = `<div class="food-row-kcal color-protein">${esc(valText)}</div><div class="food-row-per">P / 100 kcal</div>`;
+      showKcalInMeta = true;
+    } else if (sortKey === 'protein-high') {
+      rightValHtml = `<div class="food-row-kcal color-protein">${esc(fmtMacro(p.protein))}g</div><div class="food-row-per">protein / 100g</div>`;
+      showKcalInMeta = true;
+    } else if (sortKey === 'fiber-high') {
+      rightValHtml = `<div class="food-row-kcal color-fiber">${esc(fmtMacro(p.fiber))}g</div><div class="food-row-per">fiber / 100g</div>`;
+      showKcalInMeta = true;
+    } else if (sortKey === 'carbs-high' || sortKey === 'carbs-low') {
+      rightValHtml = `<div class="food-row-kcal color-carbs">${esc(fmtMacro(p.carbs))}g</div><div class="food-row-per">carbs / 100g</div>`;
+      showKcalInMeta = true;
+    } else if (sortKey === 'fat-high' || sortKey === 'fat-low') {
+      rightValHtml = `<div class="food-row-kcal color-fat">${esc(fmtMacro(p.fat))}g</div><div class="food-row-per">fat / 100g</div>`;
+      showKcalInMeta = true;
+    }
+
     return `
       <li class="food-row">
         <button type="button" class="food-row-btn" data-open-food="${esc(food.id)}">
@@ -1122,6 +1198,7 @@
               ${esc(food.name)} <span class="food-state-text">(${esc(stateLabel)})</span>
             </div>
             <div class="food-row-meta tabular">
+              ${showKcalInMeta ? `<span>${esc(fmtKcal(p.kcal))} kcal</span><span class="meta-sep">·</span>` : ''}
               <span class="color-protein">P ${esc(fmtMacro(p.protein))}</span>
               <span class="color-carbs">C ${esc(fmtMacro(p.carbs))}</span>
               <span class="color-fat">F ${esc(fmtMacro(p.fat))}</span>
@@ -1132,8 +1209,7 @@
             </div>
           </div>
           <div class="food-row-right tabular">
-            <div class="food-row-kcal">${esc(fmtKcal(p.kcal))}</div>
-            <div class="food-row-per">kcal / 100g</div>
+            ${rightValHtml}
           </div>
         </button>
       </li>
@@ -1145,9 +1221,14 @@
     const stripEl = document.getElementById('categoryStrip');
     const mountEl = document.getElementById('foodsListMount');
     const clearBtn = document.getElementById('clearSearchBtn');
+    const sortSelect = document.getElementById('foodSortSelect');
     const banner = document.getElementById('targetMealBanner');
     const bannerText = document.getElementById('targetMealBannerText');
     if (!mountEl || !stripEl) return;
+
+    if (sortSelect && sortSelect.value !== selectedSort) {
+      sortSelect.value = selectedSort;
+    }
 
     const allFoods = getAllFoods();
     if (countLabel) {
@@ -1169,8 +1250,8 @@
 
     if (q) {
       stripEl.hidden = true;
-      const matches = searchFoods(q);
-      if (matches.length === 0) {
+      const rawMatches = searchFoods(q);
+      if (rawMatches.length === 0) {
         mountEl.innerHTML = `
           <div class="card empty-card">
             <h2 class="empty-title">No food found</h2>
@@ -1183,11 +1264,14 @@
         return;
       }
 
-      const labelText = matches.length === 1 ? '1 result' : `${matches.length} results`;
+      const matches = sortFoodsList(rawMatches, selectedSort);
+      const countText = matches.length === 1 ? '1 result' : `${matches.length} results`;
+      const sortSuffix =
+        selectedSort !== 'default' ? ` · ${SORT_LABELS[selectedSort] || ''}` : '';
       mountEl.innerHTML = `
-        <h2 class="section-heading">${esc(labelText)}</h2>
+        <h2 class="section-heading">${esc(countText + sortSuffix)}</h2>
         <div class="card">
-          <ul class="food-list">${matches.map(renderFoodRowHtml).join('')}</ul>
+          <ul class="food-list">${matches.map((f) => renderFoodRowHtml(f, selectedSort)).join('')}</ul>
         </div>
       `;
       return;
@@ -1206,6 +1290,23 @@
       )
       .join('');
 
+    if (selectedSort !== 'default') {
+      const filtered =
+        selectedCategory === 'All'
+          ? allFoods
+          : allFoods.filter((f) => f.category === selectedCategory);
+      const sorted = sortFoodsList(filtered, selectedSort);
+      const scopeLabel = selectedCategory === 'All' ? 'All foods' : selectedCategory;
+      const sortLabel = SORT_LABELS[selectedSort] || selectedSort;
+      mountEl.innerHTML = `
+        <h2 class="section-heading">${esc(scopeLabel)} · ${esc(sortLabel)} (${sorted.length})</h2>
+        <div class="card">
+          <ul class="food-list">${sorted.map((f) => renderFoodRowHtml(f, selectedSort)).join('')}</ul>
+        </div>
+      `;
+      return;
+    }
+
     const groupsToShow = selectedCategory === 'All' ? BASE_CATEGORIES : [selectedCategory];
     const sections = [];
 
@@ -1216,7 +1317,7 @@
       sections.push(`
         <h2 class="section-heading">${esc(cat)} (${items.length})</h2>
         <div class="card">
-          <ul class="food-list">${items.map(renderFoodRowHtml).join('')}</ul>
+          <ul class="food-list">${items.map((f) => renderFoodRowHtml(f, 'default')).join('')}</ul>
         </div>
       `);
     }
@@ -2609,6 +2710,15 @@
       renderFoods();
       resetFoodsScroll();
     });
+
+    const sortSelect = document.getElementById('foodSortSelect');
+    if (sortSelect) {
+      sortSelect.addEventListener('change', () => {
+        selectedSort = sortSelect.value || 'default';
+        renderFoods();
+        resetFoodsScroll();
+      });
+    }
 
     document.getElementById('foodsListMount').addEventListener('click', (e) => {
       const foodBtn = e.target.closest('[data-open-food]');

@@ -92,6 +92,22 @@
         <button type="button" id="clearSearchBtn" class="search-clear" aria-label="Clear search" hidden>×</button>
       </div>
 
+      <div class="sort-bar">
+        <label class="sort-label" for="foodSortSelect">Sort by</label>
+        <select id="foodSortSelect" class="sort-select" aria-label="Sort foods">
+          <option value="default">Default (Category)</option>
+          <option value="protein-dense">Most protein per kcal</option>
+          <option value="protein-high">Highest protein (per 100g)</option>
+          <option value="fiber-high">Highest fiber (per 100g)</option>
+          <option value="carbs-low">Lowest carbs (per 100g)</option>
+          <option value="carbs-high">Highest carbs (per 100g)</option>
+          <option value="fat-low">Lowest fat (per 100g)</option>
+          <option value="fat-high">Highest fat (per 100g)</option>
+          <option value="kcal-low">Lowest calories (per 100g)</option>
+          <option value="kcal-high">Highest calories (per 100g)</option>
+        </select>
+      </div>
+
       <div id="categoryStrip" class="category-strip" role="tablist" aria-label="Food categories"></div>
 
       <div id="foodsListMount"></div>
