@@ -1,6 +1,6 @@
 /* My Meals Service Worker — Cache-first for offline use on GitHub Pages */
 /* Bump CACHE_VERSION whenever you update any app file (HTML, CSS, JS, foods, or icons). */
-const CACHE_VERSION = 'my-meals-v9';
+const CACHE_VERSION = 'my-meals-v10';
 
 const APP_ASSETS = [
   './',
@@ -9,6 +9,7 @@ const APP_ASSETS = [
   './foods.js',
   './sheets-sync.js',
   './app.js',
+  './firebase-applet-config.json',
   './manifest.webmanifest',
   './icon.svg',
   './apple-touch-icon.png',

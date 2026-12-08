@@ -7,6 +7,7 @@ const STATIC_ROOT_FILES = [
   'foods.js',
   'sheets-sync.js',
   'app.js',
+  'firebase-applet-config.json',
   'manifest.webmanifest',
   'sw.js',
   'icon.svg',
