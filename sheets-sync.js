@@ -9,7 +9,7 @@
 (() => {
   'use strict';
 
-  const DEFAULT_SPREADSHEET_ID = '1Ff1dgJ6Tgf3mzW5zNpgqQGA8Mhen2BC7xNuDhLFQ2Uk';
+  const DEFAULT_SPREADSHEET_ID = '';
 
   const SCOPES = [
     'https://www.googleapis.com/auth/spreadsheets'
@@ -102,8 +102,8 @@
       let authMod;
       try {
         [appMod, authMod] = await Promise.all([
-          import(FIREBASE_APP_CDN),
-          import(FIREBASE_AUTH_CDN)
+          import(/* @vite-ignore */ FIREBASE_APP_CDN),
+          import(/* @vite-ignore */ FIREBASE_AUTH_CDN)
         ]);
       } catch (_) {
         firebaseInitPromise = null;

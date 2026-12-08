@@ -64,7 +64,7 @@
         },
         lastExportAt: null,
         sheets: {
-          spreadsheetId: '1Ff1dgJ6Tgf3mzW5zNpgqQGA8Mhen2BC7xNuDhLFQ2Uk',
+          spreadsheetId: '',
           sheetTitle: '',
           includeToday: false,
           lastSyncedAt: null
@@ -2436,19 +2436,16 @@
 
   /* ==================== GOOGLE SHEETS ONE-TAP SYNC SHEET ==================== */
   function getSheetsSettings() {
-    const defaultId =
-      (window.MY_MEALS_SHEETS && window.MY_MEALS_SHEETS.DEFAULT_SPREADSHEET_ID) ||
-      '1Ff1dgJ6Tgf3mzW5zNpgqQGA8Mhen2BC7xNuDhLFQ2Uk';
     if (!state.settings.sheets || typeof state.settings.sheets !== 'object') {
       state.settings.sheets = {
-        spreadsheetId: defaultId,
+        spreadsheetId: '',
         sheetTitle: '',
         includeToday: false,
         lastSyncedAt: null
       };
     }
-    if (typeof state.settings.sheets.spreadsheetId !== 'string' || !state.settings.sheets.spreadsheetId.trim()) {
-      state.settings.sheets.spreadsheetId = defaultId;
+    if (typeof state.settings.sheets.spreadsheetId !== 'string') {
+      state.settings.sheets.spreadsheetId = '';
     }
     if (typeof state.settings.sheets.sheetTitle !== 'string') {
       state.settings.sheets.sheetTitle = '';
@@ -2655,7 +2652,7 @@
             body.innerHTML = `
               <div class="sheet-group">
                 <p class="settings-note" style="margin-bottom:14px;">
-                  Your Macros Tracker sheet is already linked. Sign in with Google to sync your meal history directly — your sheet's existing script and formulas stay untouched.
+                  Sign in with Google to sync your meal history directly to your Google Sheet. Your sheet link stays saved only on this device, and your sheet's existing script and formulas stay untouched.
                 </p>
                 ${renderGoogleSignInButtonHtml(isSigningIn, isSigningIn ? 'Connecting...' : 'Sign in with Google')}
                 ${statusHtml}
@@ -2683,7 +2680,9 @@
                   if (isClosed) return;
                   isSigningIn = false;
                   renderContent();
-                  await loadMeta(sheetsCfg.spreadsheetId);
+                  if (sheetsCfg.spreadsheetId) {
+                    await loadMeta(sheetsCfg.spreadsheetId);
+                  }
                 } catch (err) {
                   isSigningIn = false;
                   if (isClosed) return;
@@ -2705,7 +2704,7 @@
           // Step 2: Signed in — clean one-tap sync view
           let sheetCardContent = '';
           if (isLoadingMeta) {
-            sheetCardContent = `<p class="sheets-status-note" style="margin-top:0;">Loading your Macros Tracker tabs...</p>`;
+            sheetCardContent = `<p class="sheets-status-note" style="margin-top:0;">Loading your Google Sheet tabs...</p>`;
           } else if (sheetMeta && sheetMeta.sheets.length > 0) {
             sheetCardContent = `
               <div class="sheets-connected-bar">
@@ -2728,19 +2727,25 @@
                 <button type="button" class="sheets-link-btn" id="sheetsCreateTabBtn" ${isSyncing ? 'disabled' : ''}>+ New "My Meals History" tab</button>
               </div>
             `;
-          } else {
+          } else if (sheetsCfg.spreadsheetId) {
             sheetCardContent = `
               <div class="sheets-connected-bar">
-                <span class="sheets-connected-title">Macros Tracker</span>
+                <span class="sheets-connected-title">Google Sheet</span>
                 <button type="button" class="sheets-link-btn" id="sheetsRetryLoadBtn">Retry</button>
               </div>
+            `;
+          } else {
+            sheetCardContent = `
+              <p class="settings-note" style="margin-bottom:8px;">
+                Paste your Google Sheet link once below (saved only on this device, never in GitHub).
+              </p>
             `;
           }
 
           const changeSheetHtml =
             showChangeSheet || (!isLoadingMeta && !sheetMeta)
               ? `
-                <div class="field-row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--separator);">
+                <div class="field-row" ${sheetMeta || sheetsCfg.spreadsheetId ? 'style="margin-top:10px;padding-top:10px;border-top:1px solid var(--separator);"' : ''}>
                   <label class="field-label" for="sheetsIdInput">Google Sheet URL or ID</label>
                   <div class="sheets-url-row">
                     <input
@@ -2748,7 +2753,7 @@
                       id="sheetsIdInput"
                       class="field-input"
                       value="${esc(sheetsCfg.spreadsheetId)}"
-                      placeholder="Paste Google Sheet link or ID"
+                      placeholder="https://docs.google.com/spreadsheets/d/..."
                       autocomplete="off"
                       spellcheck="false"
                     />
