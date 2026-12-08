@@ -62,7 +62,13 @@
           fat: 65,
           fiber: 30
         },
-        lastExportAt: null
+        lastExportAt: null,
+        sheets: {
+          webAppUrl: '',
+          sheetTitle: '',
+          includeToday: false,
+          lastSyncedAt: null
+        }
       }
     };
   }
@@ -461,6 +467,21 @@
       }
       if (typeof raw.settings.lastExportAt === 'string') {
         clean.settings.lastExportAt = raw.settings.lastExportAt;
+      }
+      if (raw.settings.sheets && typeof raw.settings.sheets === 'object') {
+        const sh = raw.settings.sheets;
+        if (typeof sh.webAppUrl === 'string' && sh.webAppUrl.trim()) {
+          clean.settings.sheets.webAppUrl = sh.webAppUrl.trim();
+        }
+        if (typeof sh.sheetTitle === 'string') {
+          clean.settings.sheets.sheetTitle = sh.sheetTitle.trim();
+        }
+        if (typeof sh.includeToday === 'boolean') {
+          clean.settings.sheets.includeToday = sh.includeToday;
+        }
+        if (typeof sh.lastSyncedAt === 'string') {
+          clean.settings.sheets.lastSyncedAt = sh.lastSyncedAt;
+        }
       }
     }
 
@@ -2318,6 +2339,17 @@
           </div>
         </div>
 
+        <p class="section-heading">Google Sheets sync</p>
+        <div class="sheet-group">
+          <p class="settings-note" style="margin-bottom:8px;">
+            Sync your daily calorie and macro history to your Google Sheet macros tracker.
+          </p>
+          <p class="settings-note" style="margin-bottom:12px;">
+            ${esc(s.sheets && s.sheets.lastSyncedAt ? `Last synced: ${s.sheets.lastSyncedAt}` : 'Not synced yet')}
+          </p>
+          <button type="button" class="btn btn-tinted btn-full" id="openSheetsFromSettingsBtn">Open Google Sheets sync</button>
+        </div>
+
         <p class="section-heading">Backup & data</p>
         <div class="sheet-group">
           <p class="settings-note" style="margin-bottom:8px;">
@@ -2372,6 +2404,11 @@
         showToast('Daily targets saved');
       });
 
+      const openSheetsBtn = body.querySelector('#openSheetsFromSettingsBtn');
+      if (openSheetsBtn) {
+        openSheetsBtn.addEventListener('click', () => openSheetsSyncSheet());
+      }
+
       body.querySelector('#exportDataBtn').addEventListener('click', exportBackupJson);
       body.querySelector('#importDataBtn').addEventListener('click', () => {
         const input = document.getElementById('importFileInput');
@@ -2395,6 +2432,552 @@
         });
       }
     });
+  }
+
+  /* ==================== GOOGLE SHEETS SYNC SHEET (DIRECT, NO FIREBASE) ==================== */
+  function getSheetsSettings() {
+    if (!state.settings.sheets || typeof state.settings.sheets !== 'object') {
+      state.settings.sheets = {
+        webAppUrl: '',
+        sheetTitle: '',
+        includeToday: false,
+        lastSyncedAt: null
+      };
+    }
+    if (typeof state.settings.sheets.webAppUrl !== 'string') {
+      state.settings.sheets.webAppUrl = '';
+    }
+    if (typeof state.settings.sheets.sheetTitle !== 'string') {
+      state.settings.sheets.sheetTitle = '';
+    }
+    if (typeof state.settings.sheets.includeToday !== 'boolean') {
+      state.settings.sheets.includeToday = false;
+    }
+    return state.settings.sheets;
+  }
+
+  function buildDaySyncEntries(includeToday) {
+    const keys = Object.keys(state.days)
+      .filter((k) => {
+        if (!includeToday && k >= currentTodayKey) return false;
+        const d = state.days[k];
+        return d && Array.isArray(d.meals) && d.meals.length > 0;
+      })
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+    return keys.map((dateKey) => {
+      const day = state.days[dateKey];
+      const totals = sumMealsMacros(day.meals);
+      const mealNames = day.meals
+        .map((m) => String(m.name || '').trim())
+        .filter(Boolean)
+        .join(', ');
+      return {
+        date: dateKey,
+        kcal: Math.round(safeNum(totals.kcal)),
+        protein: round1(totals.protein),
+        carbs: round1(totals.carbs),
+        fat: round1(totals.fat),
+        fiber: round1(totals.fiber),
+        mealsSummary: mealNames
+      };
+    });
+  }
+
+  function formatSyncTimestamp() {
+    try {
+      return new Intl.DateTimeFormat('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit'
+      }).format(new Date());
+    } catch (_) {
+      return getLocalDateKey();
+    }
+  }
+
+  function csvEscape(val) {
+    const s = String(val ?? '');
+    if (/[",\n\r]/.test(s)) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  }
+
+  function exportHistoryCsv(includeToday) {
+    const entries = buildDaySyncEntries(includeToday);
+    if (entries.length === 0) {
+      showToast('No logged days to export');
+      return;
+    }
+    const header = ['Date', 'Calories (kcal)', 'Protein (g)', 'Carbs (g)', 'Fat (g)', 'Fiber (g)', 'Meals'];
+    const rows = [header].concat(
+      entries.map((d) => [d.date, d.kcal, d.protein, d.carbs, d.fat, d.fiber, d.mealsSummary])
+    );
+    const csv = rows.map((r) => r.map(csvEscape).join(',')).join('\r\n');
+    try {
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `my-meals-history-${getLocalDateKey()}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Exported ${entries.length} day(s) as CSV`);
+    } catch (_) {
+      showToast('Could not export CSV');
+    }
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {
+        // Fallback below
+      }
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function openSheetsSyncSheet() {
+    const api = window.MY_MEALS_SHEETS;
+    if (!api) {
+      showToast('Google Sheets sync is unavailable right now');
+      return;
+    }
+
+    const sheetsCfg = getSheetsSettings();
+    let isClosed = false;
+    let isLoadingMeta = false;
+    let isSyncing = false;
+    let sheetMeta = null;
+    let showSetup = !sheetsCfg.webAppUrl;
+    let showScriptBox = false;
+    let statusMsg = '';
+    let statusIsError = false;
+    let statusIsSuccess = false;
+
+    openSheet(
+      'Google Sheet Sync',
+      (body) => {
+        const loadMeta = async (rawUrl) => {
+          const urlToUse = rawUrl !== undefined ? String(rawUrl).trim() : sheetsCfg.webAppUrl;
+          const check = api.validateWebAppUrl(urlToUse);
+          if (!check.valid) {
+            statusMsg = check.message;
+            statusIsError = true;
+            statusIsSuccess = false;
+            sheetMeta = null;
+            renderContent();
+            return;
+          }
+
+          sheetsCfg.webAppUrl = check.url;
+          saveState();
+
+          isLoadingMeta = true;
+          statusMsg = '';
+          statusIsError = false;
+          statusIsSuccess = false;
+          renderContent();
+
+          try {
+            const meta = await api.fetchSpreadsheetMeta(check.url);
+            if (isClosed) return;
+            sheetMeta = meta;
+            showSetup = false;
+            if (meta.sheets.length > 0) {
+              const hasSaved = meta.sheets.some((s) => s.title === sheetsCfg.sheetTitle);
+              if (!hasSaved) {
+                sheetsCfg.sheetTitle = meta.sheets[0].title;
+                saveState();
+              }
+            }
+            statusMsg = '';
+          } catch (err) {
+            if (isClosed) return;
+            sheetMeta = null;
+            statusMsg = err && err.message ? err.message : 'Could not connect to Google Sheet.';
+            statusIsError = true;
+            statusIsSuccess = false;
+          } finally {
+            isLoadingMeta = false;
+            if (!isClosed) renderContent();
+          }
+        };
+
+        const renderContent = () => {
+          if (isClosed) return;
+          const entries = buildDaySyncEntries(sheetsCfg.includeToday);
+          const pastCount = entries.filter((e) => e.date < currentTodayKey).length;
+          const hasTodayEntry = entries.some((e) => e.date === currentTodayKey);
+
+          let readySummary = 'No history days logged yet.';
+          if (entries.length > 0) {
+            if (pastCount > 0 && hasTodayEntry) {
+              readySummary = `${entries.length} days ready (${pastCount} history + Today)`;
+            } else if (hasTodayEntry) {
+              readySummary = "Today's meals ready to sync (1 day)";
+            } else {
+              readySummary = pastCount === 1 ? '1 history day ready to sync' : `${pastCount} history days ready to sync`;
+            }
+          }
+
+          const setupHtml = showSetup
+            ? `
+              <div class="sheet-group">
+                <p class="sheet-kicker">One-time Google Sheet setup (no login needed)</p>
+                <ol class="sheets-steps">
+                  <li>Open your macros tracker Google Sheet, then click <strong>Extensions → Apps Script</strong>.</li>
+                  <li>Tap <strong>Copy script</strong> below, paste it into the editor (replacing existing code), and click <strong>Save</strong>.</li>
+                  <li>Click <strong>Deploy → New deployment → Web app</strong>. Set <strong>Execute as: Me</strong> and <strong>Who has access: Anyone</strong>, then click <strong>Deploy</strong>.</li>
+                  <li>Copy the <strong>Web app URL</strong> (ending in <code>/exec</code>), paste it below, and tap <strong>Connect</strong>.</li>
+                </ol>
+                <div class="sheets-code-actions">
+                  <button type="button" class="btn btn-tinted" id="sheetsCopyScriptBtn" style="flex:1;">Copy Apps Script</button>
+                  <button type="button" class="btn btn-secondary" id="sheetsToggleScriptBtn" style="border:1px solid var(--separator);">${showScriptBox ? 'Hide code' : 'View code'}</button>
+                </div>
+                ${
+                  showScriptBox
+                    ? `<textarea id="sheetsScriptArea" class="sheets-code-box" readonly aria-label="Apps Script code">${esc(api.APPS_SCRIPT_CODE)}</textarea>`
+                    : ''
+                }
+              </div>
+            `
+            : '';
+
+          let tabSectionHtml = '';
+          if (isLoadingMeta) {
+            tabSectionHtml = `<p class="sheets-status-note">Connecting to your Google Sheet...</p>`;
+          } else if (sheetMeta && sheetMeta.sheets.length > 0) {
+            tabSectionHtml = `
+              <div class="sheets-connected-bar">
+                <span class="sheets-connected-title">${esc(sheetMeta.title)}</span>
+                <button type="button" class="sheets-link-btn" id="sheetsToggleSetupBtn" ${isSyncing ? 'disabled' : ''}>${showSetup ? 'Hide setup' : 'Setup / URL'}</button>
+              </div>
+              <div class="field-row">
+                <label class="field-label" for="sheetsTabSelect">Sheet tab</label>
+                <select id="sheetsTabSelect" class="field-select" ${isSyncing ? 'disabled' : ''}>
+                  ${sheetMeta.sheets
+                    .map(
+                      (s) =>
+                        `<option value="${esc(s.title)}" ${s.title === sheetsCfg.sheetTitle ? 'selected' : ''}>${esc(s.title)}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+              <div class="sheets-tab-actions">
+                <button type="button" class="sheets-link-btn" id="sheetsRefreshTabsBtn" ${isSyncing ? 'disabled' : ''}>Refresh tabs</button>
+                <button type="button" class="sheets-link-btn" id="sheetsCreateTabBtn" ${isSyncing ? 'disabled' : ''}>+ New "My Meals History" tab</button>
+              </div>
+            `;
+          }
+
+          const showUrlInput = showSetup || !sheetMeta;
+          const urlRowHtml = showUrlInput
+            ? `
+              <div class="field-row" ${sheetMeta ? 'style="margin-top:12px;padding-top:12px;border-top:1px solid var(--separator);"' : ''}>
+                <label class="field-label" for="sheetsUrlInput">Apps Script Web App URL</label>
+                <div class="sheets-url-row">
+                  <input
+                    type="url"
+                    id="sheetsUrlInput"
+                    class="field-input"
+                    value="${esc(sheetsCfg.webAppUrl)}"
+                    placeholder="https://script.google.com/macros/s/.../exec"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button type="button" class="btn btn-tinted" id="sheetsConnectBtn" ${isLoadingMeta || isSyncing ? 'disabled' : ''}>Connect</button>
+                </div>
+              </div>
+            `
+            : '';
+
+          const statusHtml = statusMsg
+            ? `<p class="${statusIsError ? 'field-error' : statusIsSuccess ? 'sheets-status-note success' : 'sheets-status-note'}">${esc(statusMsg)}</p>`
+            : '';
+
+          const canSync =
+            !isLoadingMeta &&
+            !isSyncing &&
+            Boolean(sheetsCfg.webAppUrl) &&
+            Boolean(sheetMeta) &&
+            Boolean(sheetsCfg.sheetTitle) &&
+            entries.length > 0;
+
+          body.innerHTML = `
+            ${setupHtml}
+
+            <div class="sheet-group">
+              ${tabSectionHtml}
+              ${urlRowHtml}
+              ${statusHtml}
+            </div>
+
+            <div class="sheet-group-flush">
+              <div class="settings-row">
+                <label class="settings-row-label" for="sheetsIncludeToday">Also include Today</label>
+                <label class="ios-switch">
+                  <input type="checkbox" id="sheetsIncludeToday" ${sheetsCfg.includeToday ? 'checked' : ''} ${isSyncing ? 'disabled' : ''} />
+                  <span class="ios-switch-track"></span>
+                </label>
+              </div>
+              <div style="padding:10px 16px 12px;border-top:1px solid var(--separator);">
+                <p class="settings-note">${esc(readySummary)}</p>
+                <p class="settings-note" style="margin-top:3px;">
+                  ${esc(sheetsCfg.lastSyncedAt ? `Last synced: ${sheetsCfg.lastSyncedAt}` : 'Matches dates automatically; updates only macro columns.')}
+                </p>
+              </div>
+            </div>
+
+            <div class="sheet-btn-stack">
+              <button type="button" class="btn btn-primary btn-full" id="sheetsSyncNowBtn" ${canSync ? '' : 'disabled'}>
+                ${isSyncing ? 'Syncing...' : sheetsCfg.includeToday ? 'Sync History & Today' : 'Sync History to Sheet'}
+              </button>
+              <button type="button" class="btn btn-secondary btn-full" id="sheetsExportCsvBtn" style="border:1px solid var(--separator);" ${entries.length > 0 ? '' : 'disabled'}>
+                Export History (CSV)
+              </button>
+            </div>
+          `;
+
+          const copyScriptBtn = body.querySelector('#sheetsCopyScriptBtn');
+          if (copyScriptBtn) {
+            copyScriptBtn.addEventListener('click', async () => {
+              const copied = await copyTextToClipboard(api.APPS_SCRIPT_CODE);
+              if (copied) {
+                showToast('Apps Script copied to clipboard');
+              } else {
+                showScriptBox = true;
+                renderContent();
+                showToast('Tap code box to copy manually');
+              }
+            });
+          }
+
+          const toggleScriptBtn = body.querySelector('#sheetsToggleScriptBtn');
+          if (toggleScriptBtn) {
+            toggleScriptBtn.addEventListener('click', () => {
+              showScriptBox = !showScriptBox;
+              renderContent();
+              if (showScriptBox) {
+                const area = body.querySelector('#sheetsScriptArea');
+                if (area) area.select();
+              }
+            });
+          }
+
+          const toggleSetupBtn = body.querySelector('#sheetsToggleSetupBtn');
+          if (toggleSetupBtn) {
+            toggleSetupBtn.addEventListener('click', () => {
+              showSetup = !showSetup;
+              renderContent();
+            });
+          }
+
+          const urlInput = body.querySelector('#sheetsUrlInput');
+          const connectBtn = body.querySelector('#sheetsConnectBtn');
+          if (connectBtn) {
+            connectBtn.addEventListener('click', () => {
+              loadMeta(urlInput ? urlInput.value : sheetsCfg.webAppUrl);
+            });
+          }
+
+          const tabSelect = body.querySelector('#sheetsTabSelect');
+          if (tabSelect) {
+            tabSelect.addEventListener('change', () => {
+              sheetsCfg.sheetTitle = tabSelect.value;
+              saveState();
+              statusMsg = '';
+              statusIsError = false;
+              statusIsSuccess = false;
+            });
+          }
+
+          const refreshBtn = body.querySelector('#sheetsRefreshTabsBtn');
+          if (refreshBtn) {
+            refreshBtn.addEventListener('click', () => {
+              loadMeta(sheetsCfg.webAppUrl);
+            });
+          }
+
+          const createTabBtn = body.querySelector('#sheetsCreateTabBtn');
+          if (createTabBtn) {
+            createTabBtn.addEventListener('click', async () => {
+              if (!sheetMeta || isSyncing) return;
+              const newTabName = await openInputDialog({
+                title: 'New sheet tab',
+                message: `Create a new tab inside "${sheetMeta.title}" for your My Meals history?`,
+                defaultValue: 'My Meals History',
+                placeholder: 'Tab name',
+                confirmLabel: 'Create tab'
+              });
+              if (!newTabName) return;
+
+              const confirmed = await openConfirmDialog({
+                title: 'Create new tab?',
+                message: `Add a new tab named "${newTabName}" to "${sheetMeta.title}" in Google Sheets?`,
+                confirmLabel: 'Create tab'
+              });
+              if (!confirmed) return;
+
+              isLoadingMeta = true;
+              statusMsg = '';
+              statusIsError = false;
+              statusIsSuccess = false;
+              renderContent();
+              try {
+                const created = await api.createSheetTab(sheetsCfg.webAppUrl, newTabName);
+                sheetsCfg.sheetTitle = created.title;
+                saveState();
+                await loadMeta(sheetsCfg.webAppUrl);
+                showToast(`Created tab "${created.title}"`);
+              } catch (err) {
+                isLoadingMeta = false;
+                statusMsg = err && err.message ? err.message : 'Could not create tab.';
+                statusIsError = true;
+                renderContent();
+              }
+            });
+          }
+
+          const includeTodayToggle = body.querySelector('#sheetsIncludeToday');
+          if (includeTodayToggle) {
+            includeTodayToggle.addEventListener('change', () => {
+              sheetsCfg.includeToday = includeTodayToggle.checked;
+              saveState();
+              renderContent();
+            });
+          }
+
+          const syncNowBtn = body.querySelector('#sheetsSyncNowBtn');
+          if (syncNowBtn) {
+            syncNowBtn.addEventListener('click', async () => {
+              if (isSyncing || !sheetMeta || !sheetsCfg.sheetTitle) return;
+              const daysToSync = buildDaySyncEntries(sheetsCfg.includeToday);
+              if (daysToSync.length === 0) {
+                showToast('No logged days to sync yet');
+                return;
+              }
+
+              isSyncing = true;
+              statusMsg = 'Checking sheet layout...';
+              statusIsError = false;
+              statusIsSuccess = false;
+              renderContent();
+
+              try {
+                const plan = await api.inspectSync(sheetsCfg.webAppUrl, sheetsCfg.sheetTitle, daysToSync);
+                if (isClosed) return;
+
+                if (plan.status === 'no-matching-headers') {
+                  isSyncing = false;
+                  statusMsg = `Couldn't find Date + macro columns on "${sheetsCfg.sheetTitle}". Pick your macros log tab above, or tap "+ New My Meals History tab" to sync cleanly without touching other tabs.`;
+                  statusIsError = true;
+                  statusIsSuccess = false;
+                  renderContent();
+                  return;
+                }
+
+                const actionParts = [];
+                if (plan.needsHeader) {
+                  actionParts.push('write a header row');
+                }
+                if (plan.updateCount > 0) {
+                  actionParts.push(
+                    `update ${plan.updateCount} existing date ${plan.updateCount === 1 ? 'row' : 'rows'}`
+                  );
+                }
+                if (plan.appendCount > 0) {
+                  actionParts.push(
+                    `add ${plan.appendCount} new ${plan.appendCount === 1 ? 'day' : 'days'}`
+                  );
+                }
+
+                const summarySentence = actionParts.join(' and ');
+                const colsNote =
+                  Array.isArray(plan.detectedLabels) && plan.detectedLabels.length
+                    ? ` Columns: ${plan.detectedLabels.join(', ')}.`
+                    : '';
+
+                const confirmed = await openConfirmDialog({
+                  title: 'Sync to Google Sheet?',
+                  message: `This will ${summarySentence} in "${sheetMeta.title}" → "${sheetsCfg.sheetTitle}".${colsNote} Other columns and formulas stay untouched.`,
+                  confirmLabel: 'Sync now'
+                });
+
+                if (!confirmed) {
+                  isSyncing = false;
+                  statusMsg = '';
+                  renderContent();
+                  return;
+                }
+
+                statusMsg = 'Syncing to Google Sheet...';
+                renderContent();
+
+                const result = await api.executeSync(sheetsCfg.webAppUrl, sheetsCfg.sheetTitle, daysToSync);
+                if (isClosed) return;
+
+                sheetsCfg.lastSyncedAt = formatSyncTimestamp();
+                saveState();
+
+                isSyncing = false;
+                const doneParts = [];
+                if (result.updatedCount > 0) doneParts.push(`${result.updatedCount} updated`);
+                if (result.appendedCount > 0) doneParts.push(`${result.appendedCount} added`);
+                statusMsg = `Synced to "${sheetsCfg.sheetTitle}" (${doneParts.join(', ') || 'up to date'}).`;
+                statusIsError = false;
+                statusIsSuccess = true;
+                renderContent();
+                showToast('Synced to Google Sheet');
+              } catch (err) {
+                isSyncing = false;
+                if (isClosed) return;
+                statusMsg = err && err.message ? err.message : 'Sync failed. Please try again.';
+                statusIsError = true;
+                statusIsSuccess = false;
+                renderContent();
+              }
+            });
+          }
+
+          const exportCsvBtn = body.querySelector('#sheetsExportCsvBtn');
+          if (exportCsvBtn) {
+            exportCsvBtn.addEventListener('click', () => {
+              exportHistoryCsv(sheetsCfg.includeToday);
+            });
+          }
+        };
+
+        renderContent();
+
+        if (sheetsCfg.webAppUrl) {
+          loadMeta(sheetsCfg.webAppUrl);
+        }
+      },
+      () => {
+        isClosed = true;
+      }
+    );
   }
 
   /* ==================== EXPORT & IMPORT JSON ==================== */
@@ -2751,6 +3334,11 @@
     });
 
     // History tab events
+    const openSheetsSyncBtn = document.getElementById('openSheetsSyncBtn');
+    if (openSheetsSyncBtn) {
+      openSheetsSyncBtn.addEventListener('click', openSheetsSyncSheet);
+    }
+
     document.getElementById('historyListMount').addEventListener('click', (e) => {
       const dayBtn = e.target.closest('[data-open-history-day]');
       if (!dayBtn) return;

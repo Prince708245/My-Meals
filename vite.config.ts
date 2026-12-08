@@ -5,6 +5,7 @@ import {defineConfig} from 'vite';
 const STATIC_ROOT_FILES = [
   'style.css',
   'foods.js',
+  'sheets-sync.js',
   'app.js',
   'manifest.webmanifest',
   'sw.js',
