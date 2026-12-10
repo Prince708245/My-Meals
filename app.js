@@ -893,6 +893,79 @@
     }));
   }
 
+  function syncFoodPriceToAllDays(foodId) {
+    if (!foodId) return 0;
+    const latestFood = getFoodById(foodId);
+    const latestPricePer100g = latestFood ? getPricePer100g(latestFood.price) : 0;
+    let updatedCount = 0;
+
+    const dayKeys = Object.keys(state.days);
+    for (let d = 0; d < dayKeys.length; d++) {
+      const day = state.days[dayKeys[d]];
+      if (!day || !Array.isArray(day.meals)) continue;
+      for (let m = 0; m < day.meals.length; m++) {
+        const items = day.meals[m].items;
+        if (!Array.isArray(items)) continue;
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (item.foodId !== foodId) continue;
+          item.pricePer100g = latestPricePer100g;
+          updatedCount++;
+        }
+      }
+    }
+
+    if (Array.isArray(state.favorites)) {
+      for (let f = 0; f < state.favorites.length; f++) {
+        const items = state.favorites[f].items;
+        if (!Array.isArray(items)) continue;
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].foodId === foodId) {
+            items[i].pricePer100g = latestPricePer100g;
+          }
+        }
+      }
+    }
+
+    return updatedCount;
+  }
+
+  function syncFoodChangesToToday(foodId, { macros = false, meta = false } = {}) {
+    if (!foodId) return 0;
+    const today = getDayRecord(currentTodayKey, false);
+    if (!today || !Array.isArray(today.meals) || today.meals.length === 0) return 0;
+
+    const latestFood = getFoodById(foodId);
+    if (!latestFood) return 0;
+
+    let updatedCount = 0;
+
+    for (let m = 0; m < today.meals.length; m++) {
+      const items = today.meals[m].items;
+      if (!Array.isArray(items)) continue;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.foodId !== foodId) continue;
+        if (macros) {
+          item.per100g = {
+            kcal: safeNum(latestFood.per100g.kcal),
+            protein: safeNum(latestFood.per100g.protein),
+            carbs: safeNum(latestFood.per100g.carbs),
+            fat: safeNum(latestFood.per100g.fat),
+            fiber: safeNum(latestFood.per100g.fiber)
+          };
+        }
+        if (meta) {
+          item.name = latestFood.name;
+          item.stateLabel = getFoodStateLabel(latestFood);
+        }
+        updatedCount++;
+      }
+    }
+
+    return updatedCount;
+  }
+
   /* ==================== UI FEEDBACK (TOAST, DIALOG, SHEET) ==================== */
   function showToast(message) {
     const region = document.getElementById('toastRegion');
@@ -1592,7 +1665,7 @@
       } else if (food.isCustom) {
         labelNoticeHtml = `
           <div class="notice-box">
-            Custom food saved on this device. Editing or deleting it never changes past days.
+            Custom food saved on this device. Editing updates Today's meals — past days in History stay unchanged.
             <div class="notice-actions">
               <button type="button" class="inline-btn" id="editCustomBtn">Edit food</button>
               <button type="button" class="inline-btn danger" id="deleteCustomBtn">Delete food</button>
@@ -1780,15 +1853,17 @@
         resetLabelBtn.addEventListener('click', async () => {
           const ok = await openConfirmDialog({
             title: 'Reset to default?',
-            message: `Restore standard per-100 g values for ${food.name}? Past days will not change.`,
+            message: `Restore standard per-100 g values for ${food.name}? Today's meals will update; past days in History will not change.`,
             confirmLabel: 'Reset',
             destructive: true
           });
           if (!ok) return;
           delete state.labelOverrides[food.id];
+          const updated = syncFoodChangesToToday(food.id, { macros: true });
           saveState();
           renderFoods();
-          showToast('Reset to default values');
+          renderToday();
+          showToast(updated > 0 ? "Reset — updated Today's meals" : 'Reset to default values');
           openFoodDetailSheet(food.id);
         });
       }
@@ -1830,7 +1905,7 @@
       body.innerHTML = `
         <div class="sheet-group">
           <p class="settings-note" style="margin-bottom:12px;">
-            Enter the per-100 g values from your pack label. This only updates future entries — past days stay unchanged.
+            Enter the per-100 g values from your pack label. Updates Today's meals and future entries — past days in History stay unchanged.
           </p>
           <div class="macro-inputs-grid">
             <div class="field-row">
@@ -1885,9 +1960,11 @@
         state.labelOverrides[food.id] = {
           per100g: { kcal, protein, carbs, fat, fiber }
         };
+        const updated = syncFoodChangesToToday(food.id, { macros: true });
         saveState();
         renderFoods();
-        showToast('Saved pack label values');
+        renderToday();
+        showToast(updated > 0 ? "Saved — updated Today's meals" : 'Saved pack label values');
         openFoodDetailSheet(food.id);
       });
 
@@ -1895,9 +1972,11 @@
       if (resetBtn) {
         resetBtn.addEventListener('click', () => {
           delete state.labelOverrides[food.id];
+          const updated = syncFoodChangesToToday(food.id, { macros: true });
           saveState();
           renderFoods();
-          showToast('Reset to default values');
+          renderToday();
+          showToast(updated > 0 ? "Reset — updated Today's meals" : 'Reset to default values');
           openFoodDetailSheet(food.id);
         });
       }
@@ -1968,7 +2047,7 @@
       body.innerHTML = `
         <div class="sheet-group">
           <p class="settings-note" style="margin-bottom:12px;">
-            Enter your local or online grocery price in ₹. This only updates future entries — past days stay unchanged.
+            Enter your local or online grocery price in ₹. Updates Today and History meals.
           </p>
           <div class="qty-grid">
             <div class="field-row">
@@ -2062,9 +2141,12 @@
         } else {
           state.priceOverrides[food.id] = newPrice;
         }
+        const updated = syncFoodPriceToAllDays(food.id);
         saveState();
         renderFoods();
-        showToast('Grocery price saved');
+        renderToday();
+        renderHistory();
+        showToast(updated > 0 ? 'Price saved & updated across meals' : 'Grocery price saved');
         openFoodDetailSheet(food.id);
       });
 
@@ -2072,9 +2154,12 @@
       if (resetBtn) {
         resetBtn.addEventListener('click', () => {
           delete state.priceOverrides[food.id];
+          const updated = syncFoodPriceToAllDays(food.id);
           saveState();
           renderFoods();
-          showToast('Reset to default price');
+          renderToday();
+          renderHistory();
+          showToast(updated > 0 ? 'Price reset across meals' : 'Reset to default price');
           openFoodDetailSheet(food.id);
         });
       }
@@ -2087,9 +2172,12 @@
             const copy = { ...state.customFoods[idx] };
             delete copy.price;
             state.customFoods[idx] = copy;
+            const updated = syncFoodPriceToAllDays(food.id);
             saveState();
             renderFoods();
-            showToast('Price removed');
+            renderToday();
+            renderHistory();
+            showToast(updated > 0 ? 'Price removed across meals' : 'Price removed');
             openFoodDetailSheet(food.id);
           }
         });
@@ -2305,9 +2393,20 @@
             }
             state.customFoods[idx] = updated;
           }
+          const updatedToday = syncFoodChangesToToday(existingFood.id, {
+            macros: true,
+            meta: true
+          });
+          const updatedPriceDays = syncFoodPriceToAllDays(existingFood.id);
           saveState();
           renderFoods();
-          showToast('Custom food updated');
+          renderToday();
+          renderHistory();
+          showToast(
+            updatedToday > 0 || updatedPriceDays > 0
+              ? 'Updated food & logged meals'
+              : 'Custom food updated'
+          );
           openFoodDetailSheet(existingFood.id);
         } else {
           const newFood = {
