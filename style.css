@@ -1616,3 +1616,90 @@ button {
   cursor: not-allowed;
   transform: none;
 }
+
+/* ==================== SUBTLE PRICE & COST DISPLAY ==================== */
+.summary-top-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.summary-cost-note {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.meal-kcal-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+
+.meal-cost-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.history-cost-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.food-price-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--separator);
+}
+
+.food-price-info {
+  font-size: 13px;
+  color: var(--text-secondary);
+  min-width: 0;
+}
+
+.food-price-info strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.food-price-edit-btn {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 4px;
+  min-height: 36px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.food-price-edit-btn:active {
+  opacity: 0.6;
+}
+
+.live-preview-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+
+.live-preview-cost {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+

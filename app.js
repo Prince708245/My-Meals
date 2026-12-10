@@ -53,6 +53,7 @@
       favorites: [],
       customFoods: [],
       labelOverrides: {},
+      priceOverrides: {},
       settings: {
         targetsEnabled: false,
         targets: {
@@ -196,6 +197,84 @@
     return totals;
   }
 
+  /* ==================== PRICE & COST MATH (INR) ==================== */
+  function fmtRupees(n) {
+    const num = safeNum(n);
+    if (num < 0.05) return '';
+    if (num < 10) {
+      const r = Math.round(num * 10) / 10;
+      return `₹${Number.isInteger(r) ? r : r.toFixed(1)}`;
+    }
+    return `₹${Math.round(num).toLocaleString('en-IN')}`;
+  }
+
+  function fmtPriceRate(price) {
+    if (!price || typeof price !== 'object') return '';
+    const amount = safeNum(price.amount);
+    const grams = safeNum(price.grams);
+    const unitLabel = typeof price.unitLabel === 'string' ? price.unitLabel.trim() : '';
+    if (amount <= 0 || grams <= 0 || !unitLabel) return '';
+    const rounded = Math.round(amount * 10) / 10;
+    const amtStr = Number.isInteger(rounded)
+      ? rounded.toLocaleString('en-IN')
+      : rounded.toFixed(1);
+    return `₹${amtStr}/${unitLabel}`;
+  }
+
+  function getPricePer100g(price) {
+    if (!price || typeof price !== 'object') return 0;
+    const amount = safeNum(price.amount);
+    const grams = safeNum(price.grams);
+    if (amount <= 0 || grams <= 0) return 0;
+    return (amount / grams) * 100;
+  }
+
+  function getItemPricePer100g(item) {
+    if (!item) return 0;
+    if (
+      typeof item.pricePer100g === 'number' &&
+      Number.isFinite(item.pricePer100g) &&
+      item.pricePer100g >= 0
+    ) {
+      return item.pricePer100g;
+    }
+    if (item.foodId) {
+      const linked = getFoodById(item.foodId);
+      if (linked && linked.price) return getPricePer100g(linked.price);
+    }
+    return 0;
+  }
+
+  function calcGramsCost(pricePer100g, grams) {
+    const rate = safeNum(pricePer100g);
+    const g = safeNum(grams);
+    if (rate <= 0 || g <= 0) return 0;
+    return (rate * g) / 100;
+  }
+
+  function calcItemCost(item) {
+    if (!item) return 0;
+    return calcGramsCost(getItemPricePer100g(item), item.grams);
+  }
+
+  function sumItemListCost(items) {
+    let total = 0;
+    if (!Array.isArray(items)) return 0;
+    for (let i = 0; i < items.length; i++) {
+      total += calcItemCost(items[i]);
+    }
+    return total;
+  }
+
+  function sumMealsCost(meals) {
+    let total = 0;
+    if (!Array.isArray(meals)) return 0;
+    for (let i = 0; i < meals.length; i++) {
+      total += sumItemListCost(meals[i].items);
+    }
+    return total;
+  }
+
   function calcMacroShare(totals) {
     const pCal = Math.max(0, safeNum(totals.protein)) * 4;
     const cCal = Math.max(0, safeNum(totals.carbs)) * 4;
@@ -320,6 +399,17 @@
     return { kcal, protein, carbs, fat, fiber };
   }
 
+  function sanitizePriceObj(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    const amount = safeNum(obj.amount);
+    const grams = safeNum(obj.grams);
+    const unitLabel = typeof obj.unitLabel === 'string' ? obj.unitLabel.trim() : '';
+    if (!Number.isFinite(amount) || amount < 0 || !Number.isFinite(grams) || grams <= 0 || !unitLabel) {
+      return null;
+    }
+    return { amount, unitLabel, grams };
+  }
+
   function sanitizeMealItem(item) {
     if (!item || typeof item !== 'object') return null;
     const per100g = sanitizePer100g(item.per100g);
@@ -327,7 +417,7 @@
     const quantity = safeNum(item.quantity);
     const unitGrams = safeNum(item.unitGrams);
     if (!per100g || grams <= 0 || quantity <= 0 || unitGrams <= 0) return null;
-    return {
+    const cleanItem = {
       id: typeof item.id === 'string' && item.id ? item.id : uid('i'),
       foodId: typeof item.foodId === 'string' ? item.foodId : '',
       name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : 'Food item',
@@ -341,6 +431,10 @@
       per100g,
       addedAt: Number.isFinite(Number(item.addedAt)) ? Number(item.addedAt) : Date.now()
     };
+    if (typeof item.pricePer100g === 'number' && Number.isFinite(item.pricePer100g) && item.pricePer100g >= 0) {
+      cleanItem.pricePer100g = item.pricePer100g;
+    }
+    return cleanItem;
   }
 
   function sanitizeMeal(meal, idx) {
@@ -375,7 +469,7 @@
     const category = BASE_CATEGORIES.includes(f.category) ? f.category : 'Others';
     const validStates = ['raw', 'dry', 'cooked', 'ready-to-eat'];
     const stateVal = validStates.includes(f.state) ? f.state : 'ready-to-eat';
-    return {
+    const cleanCustom = {
       id: typeof f.id === 'string' && f.id ? f.id : uid('custom'),
       name: f.name.trim(),
       aliases: Array.isArray(f.aliases) ? f.aliases.map((a) => String(a).trim()).filter(Boolean) : [],
@@ -388,6 +482,11 @@
       isCustom: true,
       units
     };
+    const cleanPrice = sanitizePriceObj(f.price);
+    if (cleanPrice) {
+      cleanCustom.price = cleanPrice;
+    }
+    return cleanCustom;
   }
 
   function sanitizeImportedState(raw) {
@@ -446,6 +545,16 @@
       });
     }
 
+    // Price overrides
+    if (raw.priceOverrides && typeof raw.priceOverrides === 'object' && !Array.isArray(raw.priceOverrides)) {
+      Object.keys(raw.priceOverrides).forEach((foodId) => {
+        const cleanPrice = sanitizePriceObj(raw.priceOverrides[foodId]);
+        if (cleanPrice) {
+          clean.priceOverrides[foodId] = cleanPrice;
+        }
+      });
+    }
+
     // Settings
     if (raw.settings && typeof raw.settings === 'object') {
       clean.settings.targetsEnabled = Boolean(raw.settings.targetsEnabled);
@@ -479,11 +588,19 @@
 
   function mergeBaseFood(baseFood) {
     const override = state.labelOverrides[baseFood.id];
+    const priceOverride = state.priceOverrides && state.priceOverrides[baseFood.id];
     const per100g = override ? { ...override.per100g } : { ...baseFood.per100g };
+    const price = priceOverride
+      ? { ...priceOverride }
+      : baseFood.price
+      ? { ...baseFood.price }
+      : null;
     return {
       ...baseFood,
       per100g,
+      price,
       isOverridden: Boolean(override),
+      isPriceOverridden: Boolean(priceOverride),
       isCustom: false
     };
   }
@@ -493,8 +610,10 @@
     const custom = state.customFoods.map((cf) => ({
       ...cf,
       per100g: { ...cf.per100g },
+      price: cf.price ? { ...cf.price } : null,
       isCustom: true,
-      isOverridden: false
+      isOverridden: false,
+      isPriceOverridden: false
     }));
     return mergedBase.concat(custom);
   }
@@ -504,7 +623,14 @@
     if (base) return mergeBaseFood(base);
     const custom = state.customFoods.find((f) => f.id === foodId);
     if (custom) {
-      return { ...custom, per100g: { ...custom.per100g }, isCustom: true, isOverridden: false };
+      return {
+        ...custom,
+        per100g: { ...custom.per100g },
+        price: custom.price ? { ...custom.price } : null,
+        isCustom: true,
+        isOverridden: false,
+        isPriceOverridden: false
+      };
     }
     return null;
   }
@@ -748,6 +874,7 @@
         fat: safeNum(food.per100g.fat),
         fiber: safeNum(food.per100g.fiber)
       },
+      pricePer100g: getPricePer100g(food.price),
       addedAt: Date.now()
     };
 
@@ -919,7 +1046,7 @@
   }
 
   /* ==================== SUMMARY CARD TEMPLATE ==================== */
-  function renderSummaryCardHtml(totals, showTargets) {
+  function renderSummaryCardHtml(totals, showTargets, totalCost = 0) {
     const share = calcMacroShare(totals);
     const targets = state.settings.targets;
 
@@ -932,6 +1059,13 @@
         kcalNoteHtml = `<div class="kcal-target-note over tabular">Over by ${esc(fmtKcal(Math.abs(diff)))}</div>`;
       }
     }
+
+    const costText = fmtRupees(totalCost);
+    const costNoteHtml = costText ? `<div class="summary-cost-note tabular">${esc(costText)}</div>` : '';
+    const topRightHtml =
+      kcalNoteHtml || costNoteHtml
+        ? `<div class="summary-top-right">${kcalNoteHtml}${costNoteHtml}</div>`
+        : '';
 
     const macroRow = (key, label, colorClass) => {
       const val = totals[key];
@@ -970,7 +1104,7 @@
             <span class="kcal-value tabular">${esc(fmtKcal(totals.kcal))}</span>
             <span class="kcal-unit">kcal</span>
           </div>
-          ${kcalNoteHtml}
+          ${topRightHtml}
         </div>
         <div class="macro-grid">
           ${macroRow('protein', 'Protein', 'color-protein')}
@@ -1001,7 +1135,8 @@
 
     const meals = getTodayMeals();
     const totals = sumMealsMacros(meals);
-    summaryMount.innerHTML = renderSummaryCardHtml(totals, state.settings.targetsEnabled);
+    const totalCost = sumMealsCost(meals);
+    summaryMount.innerHTML = renderSummaryCardHtml(totals, state.settings.targetsEnabled, totalCost);
 
     if (meals.length === 0) {
       mealsMount.innerHTML = `
@@ -1022,6 +1157,7 @@
     mealsMount.innerHTML = meals
       .map((meal) => {
         const mt = sumItemListMacros(meal.items);
+        const mealCostText = fmtRupees(sumItemListCost(meal.items));
         const itemCount = meal.items.length;
         const countLabel = itemCount === 1 ? '1 item' : `${itemCount} items`;
 
@@ -1031,6 +1167,7 @@
             : `<ul class="meal-items-list">${meal.items
                 .map((item) => {
                   const im = calcItemMacros(item.per100g, item.grams);
+                  const itemCostText = fmtRupees(calcItemCost(item));
                   const qtyDisplay = formatGramEquivalent(
                     item.quantity,
                     item.unitLabel,
@@ -1045,7 +1182,7 @@
                       <button type="button" class="meal-item-btn" data-edit-item="${esc(item.id)}" data-meal-id="${esc(meal.id)}">
                         <div class="meal-item-info">
                           <div class="meal-item-name">${esc(itemDisplayName)}</div>
-                          <div class="meal-item-qty tabular">${esc(qtyDisplay)}</div>
+                          <div class="meal-item-qty tabular">${esc(qtyDisplay)}${itemCostText ? ` · ${esc(itemCostText)}` : ''}</div>
                         </div>
                         <div class="meal-item-macros tabular">
                           <div class="meal-item-kcal">${esc(fmtKcal(im.kcal))} kcal</div>
@@ -1078,7 +1215,10 @@
                 </div>
               </div>
               <div class="meal-header-right">
-                <span class="meal-kcal tabular">${esc(fmtKcal(mt.kcal))}<small>kcal</small></span>
+                <div class="meal-kcal-stack tabular">
+                  <span class="meal-kcal">${esc(fmtKcal(mt.kcal))}<small>kcal</small></span>
+                  ${mealCostText ? `<span class="meal-cost-sub">${esc(mealCostText)}</span>` : ''}
+                </div>
                 <svg class="chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="9 18 15 12 9 6"></polyline>
                 </svg>
@@ -1106,6 +1246,7 @@
   const SORT_LABELS = {
     default: 'Default',
     'protein-dense': 'Most protein per kcal',
+    'protein-per-rupee': 'Most protein per ₹',
     'protein-high': 'Highest protein',
     'fiber-high': 'Highest fiber',
     'carbs-low': 'Lowest carbs',
@@ -1123,6 +1264,13 @@
     return (protein / kcal) * 100;
   }
 
+  function getProteinPer10Rupees(food) {
+    const p100 = getPricePer100g(food.price);
+    const protein = safeNum(food.per100g.protein);
+    if (p100 <= 0 || protein <= 0) return -1;
+    return (protein / p100) * 10;
+  }
+
   function sortFoodsList(list, sortKey) {
     if (!sortKey || sortKey === 'default') return list;
     const copy = list.slice();
@@ -1132,6 +1280,9 @@
       let diff = 0;
       if (sortKey === 'protein-dense') {
         diff = getProteinPer100Kcal(b) - getProteinPer100Kcal(a);
+        if (diff === 0) diff = safeNum(pb.protein) - safeNum(pa.protein);
+      } else if (sortKey === 'protein-per-rupee') {
+        diff = getProteinPer10Rupees(b) - getProteinPer10Rupees(a);
         if (diff === 0) diff = safeNum(pb.protein) - safeNum(pa.protein);
       } else if (sortKey === 'protein-high') {
         diff = safeNum(pb.protein) - safeNum(pa.protein);
@@ -1159,6 +1310,7 @@
   function renderFoodRowHtml(food, sortKey) {
     const stateLabel = getFoodStateLabel(food);
     const p = food.per100g;
+    const priceRateText = fmtPriceRate(food.price);
     const tagParts = [];
     if (food.isCustom) {
       tagParts.push('<span class="label-tag">custom</span>');
@@ -1175,6 +1327,11 @@
       const pPer100Kcal = getProteinPer100Kcal(food);
       const valText = pPer100Kcal > 0 ? `${fmtMacro(pPer100Kcal)}g` : '0g';
       rightValHtml = `<div class="food-row-kcal color-protein">${esc(valText)}</div><div class="food-row-per">P / 100 kcal</div>`;
+      showKcalInMeta = true;
+    } else if (sortKey === 'protein-per-rupee') {
+      const pPer10Rs = getProteinPer10Rupees(food);
+      const valText = pPer10Rs > 0 ? `${fmtMacro(pPer10Rs)}g` : '—';
+      rightValHtml = `<div class="food-row-kcal color-protein">${esc(valText)}</div><div class="food-row-per">P / ₹10</div>`;
       showKcalInMeta = true;
     } else if (sortKey === 'protein-high') {
       rightValHtml = `<div class="food-row-kcal color-protein">${esc(fmtMacro(p.protein))}g</div><div class="food-row-per">protein / 100g</div>`;
@@ -1204,7 +1361,7 @@
               <span class="color-fat">F ${esc(fmtMacro(p.fat))}</span>
               <span class="color-fiber">Fib ${esc(fmtMacro(p.fiber))}</span>
               <span class="meta-sep">·</span>
-              <span>${esc(food.source)}</span>
+              <span>${esc(priceRateText || food.source)}</span>
               ${tagParts.length ? `<span class="meta-sep">·</span>${tagParts.join('')}` : ''}
             </div>
           </div>
@@ -1362,6 +1519,7 @@
             .map((dateKey) => {
               const day = state.days[dateKey];
               const totals = sumMealsMacros(day.meals);
+              const dayCostText = fmtRupees(sumMealsCost(day.meals));
               const mealCount = day.meals.length;
               const mealText = mealCount === 1 ? '1 meal' : `${mealCount} meals`;
               return `
@@ -1378,7 +1536,10 @@
                       </div>
                     </div>
                     <div class="history-right">
-                      <span class="meal-kcal tabular">${esc(fmtKcal(totals.kcal))}<small>kcal</small></span>
+                      <div class="meal-kcal-stack tabular">
+                        <span class="meal-kcal">${esc(fmtKcal(totals.kcal))}<small>kcal</small></span>
+                        ${dayCostText ? `<span class="history-cost-sub">${esc(dayCostText)}</span>` : ''}
+                      </div>
                       <svg class="chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <polyline points="9 18 15 12 9 6"></polyline>
                       </svg>
@@ -1447,6 +1608,9 @@
         )
         .join('');
 
+      const priceRateText = fmtPriceRate(food.price);
+      const pricePer100g = getPricePer100g(food.price);
+
       body.innerHTML = `
         <div class="sheet-group">
           <p class="sheet-kicker">${esc(food.category)} · ${esc(food.source)}</p>
@@ -1458,6 +1622,16 @@
             <div class="per100-cell"><strong class="color-fiber">${esc(fmtMacro(p.fiber))}g</strong><span>Fiber</span></div>
           </div>
           <p class="gram-hint" style="text-align:center;margin-top:8px;">Values per 100 g</p>
+          <div class="food-price-bar">
+            <div class="food-price-info tabular">
+              ${
+                priceRateText
+                  ? `Grocery rate <strong>${esc(priceRateText)}</strong>${food.isPriceOverridden ? ' <span class="label-tag">edited</span>' : ''}`
+                  : 'No grocery price set'
+              }
+            </div>
+            <button type="button" class="food-price-edit-btn" id="editPriceBtn">${priceRateText ? 'Edit price' : 'Add price'}</button>
+          </div>
         </div>
 
         ${labelNoticeHtml}
@@ -1532,10 +1706,14 @@
         errorEl.hidden = true;
         gramHint.textContent = formatGramEquivalent(check.qty, unit.label, unit.grams, unit.gramNote);
         const m = calcItemMacros(food.per100g, check.grams);
+        const servingCostText = fmtRupees(calcGramsCost(pricePer100g, check.grams));
         previewEl.innerHTML = `
           <div class="live-preview-top">
             <span class="sheet-kicker" style="margin:0;">For this serving</span>
-            <span class="live-preview-kcal tabular">${esc(fmtKcal(m.kcal))} kcal</span>
+            <div class="live-preview-right tabular">
+              <span class="live-preview-kcal">${esc(fmtKcal(m.kcal))} kcal</span>
+              ${servingCostText ? `<span class="live-preview-cost">${esc(servingCostText)}</span>` : ''}
+            </div>
           </div>
           <div class="macro-grid" style="margin-top:8px;padding-top:10px;">
             <div class="macro-stat"><span class="macro-label color-protein">Protein</span><span class="macro-val tabular">${esc(fmtMacro(m.protein))}g</span></div>
@@ -1585,6 +1763,12 @@
         closeSheet();
         showToast(`Added ${food.name} to ${mealName}`);
       });
+
+      // Grocery price editing
+      const editPriceBtn = body.querySelector('#editPriceBtn');
+      if (editPriceBtn) {
+        editPriceBtn.addEventListener('click', () => openEditPriceSheet(food.id));
+      }
 
       // Label editing & reset
       const editLabelBtn = body.querySelector('#editLabelBtn');
@@ -1720,6 +1904,199 @@
     });
   }
 
+  /* ==================== EDIT GROCERY PRICE SHEET ==================== */
+  function buildPriceMeasurePresets(food) {
+    const presets = [];
+    const addPreset = (unitLabel, grams) => {
+      const cleanLabel = String(unitLabel || '').trim();
+      const g = safeNum(grams);
+      if (!cleanLabel || g <= 0) return;
+      const exists = presets.some(
+        (p) => p.unitLabel.toLowerCase() === cleanLabel.toLowerCase() && Math.abs(p.grams - g) < 0.01
+      );
+      if (!exists) presets.push({ unitLabel: cleanLabel, grams: g });
+    };
+
+    if (food.price) {
+      addPreset(food.price.unitLabel, food.price.grams);
+    }
+    const baseFood = !food.isCustom ? BASE_FOODS.find((f) => f.id === food.id) : null;
+    if (baseFood && baseFood.price) {
+      addPreset(baseFood.price.unitLabel, baseFood.price.grams);
+    }
+
+    const isOil = food.category === 'Oils & Fats';
+    addPreset('kg', 1000);
+    addPreset('500 g', 500);
+    addPreset('250 g', 250);
+    addPreset('200 g', 200);
+    addPreset('100 g', 100);
+    addPreset(isOil ? 'litre' : 'litre', isOil ? 910 : 1000);
+
+    // If food has a natural single piece unit (e.g. egg, banana, roti), allow per piece or per dozen
+    if (Array.isArray(food.units)) {
+      const pieceUnit = food.units.find(
+        (u) => u && u.grams > 1 && u.grams <= 250 && !/katori|cup|bowl|glass|tbsp|tsp/i.test(u.label)
+      );
+      if (pieceUnit) {
+        addPreset(pieceUnit.label, pieceUnit.grams);
+        addPreset('dozen', pieceUnit.grams * 12);
+      }
+    }
+
+    return presets;
+  }
+
+  function openEditPriceSheet(foodId) {
+    const food = getFoodById(foodId);
+    if (!food) return;
+
+    const presets = buildPriceMeasurePresets(food);
+    const currentAmount = food.price && food.price.amount > 0 ? String(food.price.amount) : '';
+    const defaultIdx = food.price
+      ? Math.max(
+          0,
+          presets.findIndex(
+            (p) =>
+              p.unitLabel.toLowerCase() === food.price.unitLabel.toLowerCase() &&
+              Math.abs(p.grams - food.price.grams) < 0.01
+          )
+        )
+      : 0;
+
+    openSheet(`Edit price · ${food.name}`, (body) => {
+      body.innerHTML = `
+        <div class="sheet-group">
+          <p class="settings-note" style="margin-bottom:12px;">
+            Enter your local or online grocery price in ₹. This only updates future entries — past days stay unchanged.
+          </p>
+          <div class="qty-grid">
+            <div class="field-row">
+              <label class="field-label" for="epAmount">Price (₹)</label>
+              <input type="text" inputmode="decimal" id="epAmount" class="field-input tabular" value="${esc(currentAmount)}" placeholder="e.g. 72" autocomplete="off" />
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="epMeasure">Per measure</label>
+              <select id="epMeasure" class="field-select">
+                ${presets
+                  .map(
+                    (p, idx) =>
+                      `<option value="${idx}" ${idx === defaultIdx ? 'selected' : ''}>${esc(p.unitLabel)}${
+                        p.grams !== 1000 || p.unitLabel !== 'kg' ? ` (${fmtMacro(p.grams)} g)` : ''
+                      }</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+          </div>
+          <p class="gram-hint tabular" id="epPreview"></p>
+          <p class="field-error" id="epError" hidden></p>
+        </div>
+
+        <div class="sheet-btn-stack">
+          <button type="button" class="btn btn-primary btn-full" id="saveEpBtn">Save price</button>
+          ${
+            !food.isCustom && food.isPriceOverridden
+              ? '<button type="button" class="btn btn-danger btn-full" id="resetEpBtn">Reset to default</button>'
+              : ''
+          }
+          ${
+            food.isCustom && food.price
+              ? '<button type="button" class="btn btn-danger btn-full" id="clearEpBtn">Remove price</button>'
+              : ''
+          }
+        </div>
+      `;
+
+      const amountInput = body.querySelector('#epAmount');
+      const measureSelect = body.querySelector('#epMeasure');
+      const previewEl = body.querySelector('#epPreview');
+      const errEl = body.querySelector('#epError');
+
+      const updatePreview = () => {
+        const amt = parseDecimalInput(amountInput.value);
+        const preset = presets[Number(measureSelect.value)] || presets[0];
+        if (!Number.isFinite(amt) || amt <= 0 || !preset) {
+          previewEl.textContent = '';
+          return;
+        }
+        const per100 = (amt / preset.grams) * 100;
+        const primaryUnit = Array.isArray(food.units) && food.units[0] && food.units[0].grams !== 1
+          ? food.units[0]
+          : null;
+        const parts = [];
+        if (primaryUnit) {
+          const unitCost = fmtRupees((per100 * primaryUnit.grams) / 100);
+          if (unitCost) parts.push(`≈ ${unitCost} per ${primaryUnit.label}`);
+        }
+        const per100Text = fmtRupees(per100);
+        if (per100Text) parts.push(`${per100Text} / 100 g`);
+        previewEl.textContent = parts.join(' · ');
+      };
+
+      amountInput.addEventListener('input', updatePreview);
+      measureSelect.addEventListener('change', updatePreview);
+      updatePreview();
+
+      body.querySelector('#saveEpBtn').addEventListener('click', () => {
+        const amt = parseDecimalInput(amountInput.value);
+        const preset = presets[Number(measureSelect.value)] || presets[0];
+        if (!Number.isFinite(amt) || amt <= 0 || amt > 100000) {
+          errEl.textContent = 'Enter a valid price greater than 0.';
+          errEl.hidden = false;
+          amountInput.focus();
+          return;
+        }
+        errEl.hidden = true;
+        const newPrice = {
+          amount: Math.round(amt * 100) / 100,
+          unitLabel: preset.unitLabel,
+          grams: preset.grams
+        };
+
+        if (food.isCustom) {
+          const idx = state.customFoods.findIndex((f) => f.id === food.id);
+          if (idx >= 0) {
+            state.customFoods[idx] = { ...state.customFoods[idx], price: newPrice };
+          }
+        } else {
+          state.priceOverrides[food.id] = newPrice;
+        }
+        saveState();
+        renderFoods();
+        showToast('Grocery price saved');
+        openFoodDetailSheet(food.id);
+      });
+
+      const resetBtn = body.querySelector('#resetEpBtn');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+          delete state.priceOverrides[food.id];
+          saveState();
+          renderFoods();
+          showToast('Reset to default price');
+          openFoodDetailSheet(food.id);
+        });
+      }
+
+      const clearBtn = body.querySelector('#clearEpBtn');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+          const idx = state.customFoods.findIndex((f) => f.id === food.id);
+          if (idx >= 0) {
+            const copy = { ...state.customFoods[idx] };
+            delete copy.price;
+            state.customFoods[idx] = copy;
+            saveState();
+            renderFoods();
+            showToast('Price removed');
+            openFoodDetailSheet(food.id);
+          }
+        });
+      }
+    });
+  }
+
   /* ==================== ADD / EDIT CUSTOM FOOD SHEET ==================== */
   function openCustomFoodSheet({ prefillName = '', existingFood = null } = {}) {
     const isEdit = Boolean(existingFood);
@@ -1799,6 +2176,28 @@
               <input type="text" inputmode="decimal" id="cfUnitGrams" class="field-input tabular" placeholder="e.g. 30" value="${esc(extraUnit ? fmtMacro(extraUnit.grams) : '')}" />
             </div>
           </div>
+        </div>
+
+        <div class="sheet-group">
+          <p class="sheet-kicker">Grocery price (optional)</p>
+          <div class="qty-grid">
+            <div class="field-row">
+              <label class="field-label" for="cfPriceAmount">Price (₹)</label>
+              <input type="text" inputmode="decimal" id="cfPriceAmount" class="field-input tabular" placeholder="e.g. 120" value="${esc(isEdit && existingFood.price ? String(existingFood.price.amount) : '')}" />
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="cfPriceMeasure">Per measure</label>
+              <select id="cfPriceMeasure" class="field-select">
+                <option value="kg|1000" ${!isEdit || !existingFood.price || existingFood.price.unitLabel === 'kg' ? 'selected' : ''}>kg (1000 g)</option>
+                <option value="500 g|500" ${isEdit && existingFood.price && existingFood.price.grams === 500 ? 'selected' : ''}>500 g</option>
+                <option value="250 g|250" ${isEdit && existingFood.price && existingFood.price.grams === 250 ? 'selected' : ''}>250 g</option>
+                <option value="200 g|200" ${isEdit && existingFood.price && existingFood.price.grams === 200 ? 'selected' : ''}>200 g</option>
+                <option value="100 g|100" ${isEdit && existingFood.price && existingFood.price.grams === 100 ? 'selected' : ''}>100 g</option>
+                <option value="litre|1000" ${isEdit && existingFood.price && existingFood.price.unitLabel === 'litre' ? 'selected' : ''}>litre (1000 ml)</option>
+                <option value="unit|0" ${isEdit && existingFood.price && extraUnit && Math.abs(existingFood.price.grams - extraUnit.grams) < 0.01 && existingFood.price.unitLabel === extraUnit.label ? 'selected' : ''}>per serving unit</option>
+              </select>
+            </div>
+          </div>
           <p class="field-error" id="cfError" hidden></p>
         </div>
 
@@ -1818,6 +2217,8 @@
         const fiber = fiberRaw === '' ? 0 : parseDecimalInput(fiberRaw);
         const unitLabel = body.querySelector('#cfUnitLabel').value.trim();
         const unitGramsRaw = body.querySelector('#cfUnitGrams').value.trim();
+        const priceAmountRaw = body.querySelector('#cfPriceAmount').value.trim();
+        const priceMeasureVal = body.querySelector('#cfPriceMeasure').value;
         const err = body.querySelector('#cfError');
 
         if (!name) {
@@ -1837,6 +2238,7 @@
         }
 
         const units = [];
+        let customExtraUnit = null;
         if (unitLabel || unitGramsRaw) {
           const ug = parseDecimalInput(unitGramsRaw);
           if (!unitLabel || !Number.isFinite(ug) || ug <= 0 || ug > 5000) {
@@ -1844,9 +2246,39 @@
             err.hidden = false;
             return;
           }
-          units.push({ label: unitLabel, grams: ug });
+          customExtraUnit = { label: unitLabel, grams: ug };
+          units.push(customExtraUnit);
         }
         units.push({ label: 'g', grams: 1 });
+
+        let priceObj = null;
+        if (priceAmountRaw !== '') {
+          const pAmt = parseDecimalInput(priceAmountRaw);
+          if (!Number.isFinite(pAmt) || pAmt <= 0 || pAmt > 100000) {
+            err.textContent = 'Enter a valid grocery price greater than 0 (or leave blank).';
+            err.hidden = false;
+            return;
+          }
+          const [mLabel, mGramsStr] = priceMeasureVal.split('|');
+          if (mLabel === 'unit') {
+            if (!customExtraUnit) {
+              err.textContent = 'Add a serving unit above to price per serving unit, or choose kg / grams.';
+              err.hidden = false;
+              return;
+            }
+            priceObj = {
+              amount: Math.round(pAmt * 100) / 100,
+              unitLabel: customExtraUnit.label,
+              grams: customExtraUnit.grams
+            };
+          } else {
+            priceObj = {
+              amount: Math.round(pAmt * 100) / 100,
+              unitLabel: mLabel,
+              grams: Number(mGramsStr)
+            };
+          }
+        }
 
         const aliases = aliasesRaw
           .split(',')
@@ -1856,7 +2288,7 @@
         if (isEdit) {
           const idx = state.customFoods.findIndex((f) => f.id === existingFood.id);
           if (idx >= 0) {
-            state.customFoods[idx] = {
+            const updated = {
               ...state.customFoods[idx],
               name,
               category,
@@ -1866,6 +2298,12 @@
               per100g: { kcal, protein, carbs, fat, fiber },
               units
             };
+            if (priceObj) {
+              updated.price = priceObj;
+            } else {
+              delete updated.price;
+            }
+            state.customFoods[idx] = updated;
           }
           saveState();
           renderFoods();
@@ -1885,6 +2323,7 @@
             isCustom: true,
             units
           };
+          if (priceObj) newFood.price = priceObj;
           state.customFoods.push(newFood);
           saveState();
           renderFoods();
@@ -1975,10 +2414,14 @@
         errorEl.hidden = true;
         gramHint.textContent = formatGramEquivalent(check.qty, unit.label, unit.grams, unit.gramNote);
         const m = calcItemMacros(item.per100g, check.grams);
+        const costText = fmtRupees(calcGramsCost(getItemPricePer100g(item), check.grams));
         previewEl.innerHTML = `
           <div class="live-preview-top">
             <span class="sheet-kicker" style="margin:0;">Updated macros</span>
-            <span class="live-preview-kcal tabular">${esc(fmtKcal(m.kcal))} kcal</span>
+            <div class="live-preview-right tabular">
+              <span class="live-preview-kcal">${esc(fmtKcal(m.kcal))} kcal</span>
+              ${costText ? `<span class="live-preview-cost">${esc(costText)}</span>` : ''}
+            </div>
           </div>
           <div class="macro-grid" style="margin-top:8px;padding-top:10px;">
             <div class="macro-stat"><span class="macro-label color-protein">Protein</span><span class="macro-val tabular">${esc(fmtMacro(m.protein))}g</span></div>
@@ -2046,12 +2489,16 @@
           body.innerHTML = state.favorites
             .map((fav) => {
               const totals = sumItemListMacros(fav.items);
+              const favCostText = fmtRupees(sumItemListCost(fav.items));
               const names = fav.items.map((i) => i.name).join(', ');
               return `
                 <div class="sheet-group">
-                  <div class="meal-title-row" style="justify-content:space-between;">
+                  <div class="meal-title-row" style="justify-content:space-between;align-items:flex-start;">
                     <strong style="font-size:16px;">${esc(fav.name)}</strong>
-                    <span class="tabular" style="font-weight:700;">${esc(fmtKcal(totals.kcal))} kcal</span>
+                    <div class="meal-kcal-stack tabular">
+                      <span style="font-weight:700;">${esc(fmtKcal(totals.kcal))} kcal</span>
+                      ${favCostText ? `<span class="meal-cost-sub">${esc(favCostText)}</span>` : ''}
+                    </div>
                   </div>
                   <div class="meal-macro-line tabular" style="margin-top:4px;">
                     <span class="color-protein">P ${esc(fmtMacro(totals.protein))}g</span>
@@ -2128,14 +2575,17 @@
     if (!day) return;
 
     const totals = sumMealsMacros(day.meals);
+    const dayCost = sumMealsCost(day.meals);
 
     openSheet(formatShortDate(dateKey), (body) => {
       const mealsHtml = day.meals
         .map((meal) => {
           const mt = sumItemListMacros(meal.items);
+          const mealCostText = fmtRupees(sumItemListCost(meal.items));
           const rows = meal.items
             .map((item) => {
               const im = calcItemMacros(item.per100g, item.grams);
+              const itemCostText = fmtRupees(calcItemCost(item));
               const qtyDisplay = formatGramEquivalent(
                 item.quantity,
                 item.unitLabel,
@@ -2148,7 +2598,7 @@
                   <div class="meal-item-btn" style="cursor:default;">
                     <div class="meal-item-info">
                       <div class="meal-item-name">${esc(label)}</div>
-                      <div class="meal-item-qty tabular">${esc(qtyDisplay)}</div>
+                      <div class="meal-item-qty tabular">${esc(qtyDisplay)}${itemCostText ? ` · ${esc(itemCostText)}` : ''}</div>
                     </div>
                     <div class="meal-item-macros tabular">
                       <div class="meal-item-kcal">${esc(fmtKcal(im.kcal))} kcal</div>
@@ -2177,7 +2627,10 @@
                     <span class="color-fiber">Fib ${esc(fmtMacro(mt.fiber))}g</span>
                   </div>
                 </div>
-                <span class="meal-kcal tabular">${esc(fmtKcal(mt.kcal))}<small>kcal</small></span>
+                <div class="meal-kcal-stack tabular">
+                  <span class="meal-kcal">${esc(fmtKcal(mt.kcal))}<small>kcal</small></span>
+                  ${mealCostText ? `<span class="meal-cost-sub">${esc(mealCostText)}</span>` : ''}
+                </div>
               </div>
               <div class="meal-body">
                 ${rows ? `<ul class="meal-items-list">${rows}</ul>` : '<div class="meal-empty-note">No items</div>'}
@@ -2188,7 +2641,7 @@
         .join('');
 
       body.innerHTML = `
-        ${renderSummaryCardHtml(totals, false)}
+        ${renderSummaryCardHtml(totals, false, dayCost)}
         ${mealsHtml}
         <div class="sheet-btn-stack" style="margin-top:16px;">
           <button type="button" class="btn btn-tinted btn-full" id="histCopyTodayBtn">Copy meals to Today</button>
@@ -2415,6 +2868,7 @@
     return keys.map((dateKey) => {
       const day = state.days[dateKey];
       const totals = sumMealsMacros(day.meals);
+      const costInr = Math.round(sumMealsCost(day.meals));
       const mealNames = day.meals
         .map((m) => String(m.name || '').trim())
         .filter(Boolean)
@@ -2426,6 +2880,7 @@
         carbs: round1(totals.carbs),
         fat: round1(totals.fat),
         fiber: round1(totals.fiber),
+        costInr,
         mealsSummary: mealNames
       };
     });
@@ -2445,9 +2900,9 @@
       showToast('No logged days to export yet');
       return;
     }
-    const header = ['Date', 'Calories (kcal)', 'Protein (g)', 'Carbs (g)', 'Fat (g)', 'Fiber (g)', 'Meals'];
+    const header = ['Date', 'Calories (kcal)', 'Protein (g)', 'Carbs (g)', 'Fat (g)', 'Fiber (g)', 'Cost (INR)', 'Meals'];
     const rows = [header].concat(
-      entries.map((d) => [d.date, d.kcal, d.protein, d.carbs, d.fat, d.fiber, d.mealsSummary])
+      entries.map((d) => [d.date, d.kcal, d.protein, d.carbs, d.fat, d.fiber, d.costInr, d.mealsSummary])
     );
     const csv = rows.map((r) => r.map(csvEscape).join(',')).join('\r\n');
     try {
