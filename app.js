@@ -7,9 +7,48 @@
   'use strict';
 
   const STORAGE_KEY = 'my_meals_state_v1';
-  const SCHEMA_VERSION = 1;
+  const PAST_STORAGE_KEY = 'my_meals_past_v1';
+  const SYNC_STORAGE_KEY = 'my_meals_sync_v1';
+  const SCHEMA_VERSION = 2;
   const MAX_QUANTITY = 10000;
   const MAX_GRAMS = 25000;
+
+  // Read-only past Excel records (2026-11-09 intentionally omitted)
+  const PAST_EXCEL_SEED = Object.freeze([
+    { date: '2026-11-07', weight: 69.0, kcal: 1832, protein: 91, carbs: 263, fat: 51, fiber: 52 },
+    { date: '2026-11-08', weight: 69.0, kcal: 2055, protein: 103, carbs: 289, fat: 58, fiber: 51 },
+    { date: '2026-11-10', weight: 69.0, kcal: 2245, protein: 118, carbs: 266, fat: 82, fiber: 37 },
+    { date: '2026-11-11', weight: 68.2, kcal: 2373, protein: 101, carbs: 324, fat: 77, fiber: 33 },
+    { date: '2026-11-12', weight: 68.2, kcal: 2244, protein: 114, carbs: 334, fat: 56.2, fiber: 57 },
+    { date: '2026-11-13', weight: 68.2, kcal: 1729, protein: 106, carbs: 216, fat: 54, fiber: 37 },
+    { date: '2026-11-14', weight: 68.2, kcal: 2151, protein: 120, carbs: 257, fat: 77, fiber: 39 },
+    { date: '2026-11-15', weight: 68.2, kcal: 2556, protein: 92, carbs: 360, fat: 86, fiber: 36 },
+    { date: '2026-11-16', weight: 68.2, kcal: 1956, protein: 136, carbs: 233, fat: 52, fiber: 27 },
+    { date: '2026-11-17', weight: 68.2, kcal: 2065, protein: 114, carbs: 279, fat: 57, fiber: 48 },
+    { date: '2026-11-18', weight: 67.5, kcal: 2050, protein: 113, carbs: 207, fat: 90, fiber: 28 },
+    { date: '2026-11-19', weight: 67.5, kcal: 2026, protein: 124, carbs: 211, fat: 79, fiber: 36 },
+    { date: '2026-11-20', weight: 67.5, kcal: 1860, protein: 105, carbs: 224, fat: 68, fiber: 28 },
+    { date: '2026-11-21', weight: 67.5, kcal: 2115, protein: 121, carbs: 248, fat: 79, fiber: 34 },
+    { date: '2026-11-22', weight: 67.5, kcal: 2034, protein: 94, carbs: 241, fat: 80, fiber: 12 },
+    { date: '2026-11-23', weight: 67.5, kcal: 1973, protein: 117, carbs: 207, fat: 65, fiber: 25 },
+    { date: '2026-11-24', weight: 67.5, kcal: 2035, protein: 108, carbs: 284, fat: 57.4, fiber: 37.6 },
+    { date: '2026-11-25', weight: 66.9, kcal: 2000, protein: 108, carbs: 222, fat: 73, fiber: 16 },
+    { date: '2026-11-26', weight: 66.9, kcal: 1868, protein: 124, carbs: 231, fat: 57, fiber: 37 },
+    { date: '2026-11-27', weight: 66.9, kcal: 2056, protein: 111, carbs: 244, fat: 72.5, fiber: 26 },
+    { date: '2026-11-28', weight: 66.9, kcal: 2095, protein: 125, carbs: 279, fat: 61, fiber: 36 },
+    { date: '2026-11-29', weight: 66.9, kcal: 2618, protein: 140, carbs: 268, fat: 113, fiber: 20 },
+    { date: '2026-11-30', weight: 67.7, kcal: 2285, protein: 120, carbs: 289, fat: 79, fiber: 42 },
+    { date: '2026-12-01', weight: 67.7, kcal: 2075, protein: 92, carbs: 345, fat: 45, fiber: 38 },
+    { date: '2026-12-02', weight: 67.2, kcal: 2130, protein: 102, carbs: 292, fat: 52, fiber: 30 },
+    { date: '2026-12-03', weight: 67.2, kcal: 2048, protein: 101, carbs: 308, fat: 47, fiber: 54 },
+    { date: '2026-12-04', weight: 67.2, kcal: 2200, protein: 143, carbs: 259, fat: 76, fiber: 37 },
+    { date: '2026-12-05', weight: 67.2, kcal: 2035, protein: 129.4, carbs: 236.3, fat: 61.4, fiber: 35 },
+    { date: '2026-12-06', weight: 66.5, kcal: 2087, protein: 105, carbs: 286.8, fat: 58, fiber: 47.1 },
+    { date: '2026-12-07', weight: 66.5, kcal: 2020, protein: 109.3, carbs: 238.3, fat: 66.8, fiber: 34.2 },
+    { date: '2026-12-08', weight: 66.5, kcal: 1984, protein: 111, carbs: 227, fat: 69, fiber: 37 },
+    { date: '2026-12-09', weight: 66.5, kcal: 2012, protein: 153, carbs: 207, fat: 62, fiber: 35 },
+    { date: '2026-12-10', weight: 65.7, kcal: 2046, protein: 111, carbs: 241, fat: 70, fiber: 34 }
+  ]);
 
   const BASE_CATEGORIES = Array.isArray(window.MY_MEALS_CATEGORIES)
     ? window.MY_MEALS_CATEGORIES.slice()
@@ -33,6 +72,11 @@
 
   /* ==================== APP RUNTIME STATE ==================== */
   let state = createDefaultState();
+  let pastRecords = [];
+  let pastByDate = {};
+  let syncConfig = createDefaultSyncConfig();
+  let isSyncing = false;
+  let syncDebounceTimer = null;
   let storageAvailable = true;
   let currentTodayKey = getLocalDateKey();
   let activeTab = 'today';
@@ -40,6 +84,8 @@
   let selectedSort = 'default';
   let searchQuery = '';
   let targetMealId = null; // When user taps "+ Add food" from a specific meal
+  let overviewMode = 'weekly'; // 'weekly' | 'monthly'
+  let overviewExpanded = false;
   let deferredInstallPrompt = null;
   let activeSheetCleanup = null;
   let dialogResolve = null;
@@ -54,6 +100,7 @@
       customFoods: [],
       labelOverrides: {},
       priceOverrides: {},
+      weightLog: [],
       settings: {
         targetsEnabled: false,
         targets: {
@@ -65,6 +112,19 @@
         },
         lastExportAt: null
       }
+    };
+  }
+
+  function createDefaultSyncConfig() {
+    return {
+      enabled: false,
+      url: '',
+      key: '',
+      device: '',
+      seededHistory: false,
+      lastSyncedAt: null,
+      lastError: null,
+      pending: false
     };
   }
 
@@ -376,13 +436,599 @@
     }
   }
 
-  function saveState() {
+  function saveState(opts = {}) {
     if (!storageAvailable) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (_) {
       storageAvailable = false;
       showStorageWarning();
+    }
+    if (!opts.skipSync && isSyncConfiguredAndEnabled()) {
+      scheduleDebouncedSync();
+    }
+  }
+
+  /* ==================== PAST EXCEL DATA (READ-ONLY) ==================== */
+  function sanitizePastRecord(r) {
+    if (!r || typeof r !== 'object') return null;
+    if (typeof r.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return null;
+    const weight = safeNum(r.weight);
+    const kcal = safeNum(r.kcal);
+    const protein = safeNum(r.protein);
+    const carbs = safeNum(r.carbs);
+    const fat = safeNum(r.fat);
+    const fiber = safeNum(r.fiber);
+    if (kcal < 0 || protein < 0 || carbs < 0 || fat < 0 || fiber < 0) return null;
+    return {
+      date: r.date,
+      weight: weight > 0 ? round1(weight) : null,
+      kcal,
+      protein,
+      carbs,
+      fat,
+      fiber
+    };
+  }
+
+  function initPastData() {
+    let rows = null;
+    if (storageAvailable) {
+      try {
+        const raw = window.localStorage.getItem(PAST_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            rows = parsed.map(sanitizePastRecord).filter(Boolean);
+          }
+        }
+        if (!rows || rows.length === 0) {
+          rows = PAST_EXCEL_SEED.map((r) => ({ ...r }));
+          window.localStorage.setItem(PAST_STORAGE_KEY, JSON.stringify(rows));
+        }
+      } catch (_) {
+        rows = PAST_EXCEL_SEED.map((r) => ({ ...r }));
+      }
+    } else {
+      rows = PAST_EXCEL_SEED.map((r) => ({ ...r }));
+    }
+
+    rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    pastRecords = rows;
+    pastByDate = {};
+    for (let i = 0; i < pastRecords.length; i++) {
+      pastByDate[pastRecords[i].date] = pastRecords[i];
+    }
+  }
+
+  /* ==================== WEIGHT LOG HELPERS ==================== */
+  function sanitizeWeightLog(rawLog) {
+    if (!Array.isArray(rawLog)) return [];
+    const byDate = {};
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    for (let i = 0; i < rawLog.length; i++) {
+      const entry = rawLog[i];
+      if (!entry || typeof entry !== 'object') continue;
+      if (typeof entry.date !== 'string' || !dateRe.test(entry.date)) continue;
+      const kg = safeNum(entry.kg);
+      if (!Number.isFinite(kg) || kg <= 0 || kg > 500) continue;
+      byDate[entry.date] = round1(kg);
+    }
+    return Object.keys(byDate)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .map((date) => ({ date, kg: byDate[date] }));
+  }
+
+  function seedPastWeightsIntoState() {
+    if (!Array.isArray(state.weightLog)) state.weightLog = [];
+    const existingDates = new Set(state.weightLog.map((e) => e.date));
+    let changed = false;
+    for (let i = 0; i < pastRecords.length; i++) {
+      const r = pastRecords[i];
+      if (r.weight && r.weight > 0 && !existingDates.has(r.date)) {
+        state.weightLog.push({ date: r.date, kg: round1(r.weight) });
+        existingDates.add(r.date);
+        changed = true;
+      }
+    }
+    if (changed) {
+      state.weightLog.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      saveState({ skipSync: true });
+    }
+  }
+
+  function getWeightForDate(dateKey) {
+    if (!dateKey || !Array.isArray(state.weightLog) || state.weightLog.length === 0) {
+      const past = pastByDate[dateKey];
+      return past && past.weight ? past.weight : null;
+    }
+    let found = null;
+    for (let i = 0; i < state.weightLog.length; i++) {
+      const entry = state.weightLog[i];
+      if (entry.date <= dateKey) {
+        found = entry.kg;
+      } else {
+        break;
+      }
+    }
+    if (found !== null) return found;
+    const past = pastByDate[dateKey];
+    return past && past.weight ? past.weight : null;
+  }
+
+  function getLatestWeightEntry() {
+    if (!Array.isArray(state.weightLog) || state.weightLog.length === 0) return null;
+    return state.weightLog[state.weightLog.length - 1];
+  }
+
+  function saveWeightEntry(dateKey, kg) {
+    const cleanKg = round1(kg);
+    if (!Number.isFinite(cleanKg) || cleanKg <= 0 || cleanKg > 500) return false;
+    if (!Array.isArray(state.weightLog)) state.weightLog = [];
+    const idx = state.weightLog.findIndex((e) => e.date === dateKey);
+    if (idx >= 0) {
+      state.weightLog[idx] = { date: dateKey, kg: cleanKg };
+    } else {
+      state.weightLog.push({ date: dateKey, kg: cleanKg });
+      state.weightLog.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    }
+    saveState();
+    return true;
+  }
+
+  function fmtWeight(kg) {
+    if (kg === null || kg === undefined || !Number.isFinite(Number(kg)) || Number(kg) <= 0) return '';
+    return `${round1(kg).toFixed(1)} kg`;
+  }
+
+  /* ==================== MANUAL ENTRY & MERGED DAY MATH ==================== */
+  function sanitizeManualEntry(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    const kcal = safeNum(obj.kcal);
+    const protein = safeNum(obj.protein);
+    const carbs = safeNum(obj.carbs);
+    const fat = safeNum(obj.fat);
+    const fiber = safeNum(obj.fiber);
+    if (
+      [kcal, protein, carbs, fat, fiber].some((v) => !Number.isFinite(v) || v < 0) ||
+      kcal > 25000 ||
+      protein > 5000 ||
+      carbs > 5000 ||
+      fat > 5000 ||
+      fiber > 5000
+    ) {
+      return null;
+    }
+    const mode = obj.mode === 'replace' ? 'replace' : 'add';
+    const note = typeof obj.note === 'string' ? obj.note.trim().slice(0, 200) : '';
+    return {
+      kcal,
+      protein,
+      carbs,
+      fat,
+      fiber,
+      note,
+      mode,
+      updatedAt: Number.isFinite(Number(obj.updatedAt)) ? Number(obj.updatedAt) : Date.now()
+    };
+  }
+
+  function hasAppDayData(day) {
+    if (!day || typeof day !== 'object') return false;
+    const hasMeals = Array.isArray(day.meals) && day.meals.length > 0;
+    const hasManual = Boolean(day.manual);
+    return hasMeals || hasManual;
+  }
+
+  function getAppDayType(day) {
+    if (!day) return 'Meals';
+    const hasMeals = Array.isArray(day.meals) && day.meals.length > 0;
+    const hasManual = Boolean(day.manual);
+    if (hasManual && day.manual.mode === 'replace') return 'Manual';
+    if (hasManual && hasMeals) return 'Mixed';
+    if (hasManual) return 'Manual';
+    return 'Meals';
+  }
+
+  function calcAppDayTotals(day) {
+    const empty = { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
+    if (!day) return empty;
+    const manual = day.manual || null;
+    if (manual && manual.mode === 'replace') {
+      return {
+        kcal: safeNum(manual.kcal),
+        protein: safeNum(manual.protein),
+        carbs: safeNum(manual.carbs),
+        fat: safeNum(manual.fat),
+        fiber: safeNum(manual.fiber)
+      };
+    }
+    const mealsTotals = sumMealsMacros(day.meals);
+    if (!manual) return mealsTotals;
+    return {
+      kcal: mealsTotals.kcal + safeNum(manual.kcal),
+      protein: mealsTotals.protein + safeNum(manual.protein),
+      carbs: mealsTotals.carbs + safeNum(manual.carbs),
+      fat: mealsTotals.fat + safeNum(manual.fat),
+      fiber: mealsTotals.fiber + safeNum(manual.fiber)
+    };
+  }
+
+  function calcAppDayCost(day) {
+    if (!day) return 0;
+    if (day.manual && day.manual.mode === 'replace') return 0;
+    return sumMealsCost(day.meals);
+  }
+
+  function getMergedDayRecord(dateKey) {
+    const appDay = state.days[dateKey];
+    if (hasAppDayData(appDay)) {
+      return {
+        date: dateKey,
+        source: 'app',
+        day: appDay,
+        totals: calcAppDayTotals(appDay),
+        cost: calcAppDayCost(appDay),
+        weight: getWeightForDate(dateKey),
+        type: getAppDayType(appDay),
+        hasManual: Boolean(appDay.manual),
+        mealCount: Array.isArray(appDay.meals) ? appDay.meals.length : 0
+      };
+    }
+    const past = pastByDate[dateKey];
+    if (past) {
+      return {
+        date: dateKey,
+        source: 'excel',
+        day: null,
+        totals: {
+          kcal: past.kcal,
+          protein: past.protein,
+          carbs: past.carbs,
+          fat: past.fat,
+          fiber: past.fiber
+        },
+        cost: 0,
+        weight: getWeightForDate(dateKey) ?? past.weight,
+        type: 'Excel',
+        hasManual: false,
+        mealCount: 0
+      };
+    }
+    return null;
+  }
+
+  function getAllMergedLoggedDays(includeToday) {
+    const keySet = new Set();
+    Object.keys(state.days).forEach((k) => {
+      if (!includeToday && k >= currentTodayKey) return;
+      if (hasAppDayData(state.days[k])) keySet.add(k);
+    });
+    Object.keys(pastByDate).forEach((k) => {
+      if (!includeToday && k >= currentTodayKey) return;
+      keySet.add(k);
+    });
+    return Array.from(keySet)
+      .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+      .map((k) => getMergedDayRecord(k))
+      .filter(Boolean);
+  }
+
+  /* ==================== GOOGLE SHEET CLOUD SYNC (OPT-IN, DEFAULT OFF) ==================== */
+  function isValidSyncUrl(rawUrl) {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return false;
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function loadSyncConfig() {
+    const def = createDefaultSyncConfig();
+    if (!storageAvailable) return def;
+    try {
+      const raw = window.localStorage.getItem(SYNC_STORAGE_KEY);
+      if (!raw) return def;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return def;
+      const url = typeof parsed.url === 'string' ? parsed.url.trim() : '';
+      const key = typeof parsed.key === 'string' ? parsed.key.trim() : '';
+      const device = typeof parsed.device === 'string' ? parsed.device.trim() : '';
+      const canEnable = Boolean(parsed.enabled) && isValidSyncUrl(url) && Boolean(key) && Boolean(device);
+      return {
+        enabled: canEnable,
+        url,
+        key,
+        device,
+        seededHistory: Boolean(parsed.seededHistory),
+        lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : null,
+        lastError: typeof parsed.lastError === 'string' ? parsed.lastError : null,
+        pending: Boolean(parsed.pending)
+      };
+    } catch (_) {
+      return def;
+    }
+  }
+
+  function saveSyncConfig() {
+    if (!storageAvailable) return;
+    try {
+      window.localStorage.setItem(SYNC_STORAGE_KEY, JSON.stringify(syncConfig));
+    } catch (_) {
+      // Ignore storage failures
+    }
+  }
+
+  function isSyncConfiguredAndEnabled() {
+    return (
+      Boolean(syncConfig.enabled) &&
+      isValidSyncUrl(syncConfig.url) &&
+      Boolean(syncConfig.key) &&
+      Boolean(syncConfig.device)
+    );
+  }
+
+  function formatSyncTimestamp(dateObj) {
+    const d = dateObj instanceof Date ? dateObj : new Date();
+    try {
+      return new Intl.DateTimeFormat('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit'
+      }).format(d);
+    } catch (_) {
+      return d.toLocaleTimeString();
+    }
+  }
+
+  function updateSyncChip() {
+    const chip = document.getElementById('syncStatusChip');
+    if (chip) {
+      chip.className = 'sync-status-chip';
+      if (!isSyncConfiguredAndEnabled()) {
+        chip.textContent = 'Sync off';
+        chip.classList.add('is-off');
+      } else if (isSyncing) {
+        chip.textContent = 'Syncing…';
+        chip.classList.add('is-syncing');
+      } else if (navigator.onLine === false) {
+        chip.textContent = 'Offline';
+        chip.classList.add('is-offline');
+      } else if (syncConfig.lastError) {
+        chip.textContent = 'Offline';
+        chip.classList.add('is-error');
+      } else {
+        chip.textContent = 'Synced ✓';
+        chip.classList.add('is-synced');
+      }
+    }
+
+    // Live-update Settings sheet sync status lines if currently open
+    const statusLine = document.getElementById('syncLastSyncedText');
+    if (statusLine) {
+      statusLine.textContent = syncConfig.lastSyncedAt
+        ? `Last synced: ${syncConfig.lastSyncedAt}`
+        : 'Not synced yet';
+    }
+    const errLine = document.getElementById('syncErrorLine');
+    if (errLine) {
+      if (syncConfig.lastError) {
+        errLine.textContent = `Sync error: ${syncConfig.lastError}`;
+        errLine.hidden = false;
+      } else {
+        errLine.textContent = '';
+        errLine.hidden = true;
+      }
+    }
+  }
+
+  function buildCleanStateSnapshot() {
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      days: state.days,
+      favorites: state.favorites,
+      customFoods: state.customFoods,
+      labelOverrides: state.labelOverrides,
+      priceOverrides: state.priceOverrides,
+      weightLog: Array.isArray(state.weightLog) ? state.weightLog : [],
+      settings: state.settings
+    };
+  }
+
+  function buildSyncSaveRows() {
+    return Object.keys(state.days)
+      .filter((k) => hasAppDayData(state.days[k]))
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .map((dateKey) => {
+        const day = state.days[dateKey];
+        const totals = calcAppDayTotals(day);
+        const w = getWeightForDate(dateKey);
+        return {
+          date: dateKey,
+          weight: w !== null ? round1(w) : '',
+          kcal: Math.round(safeNum(totals.kcal)),
+          protein: round1(totals.protein),
+          carbs: round1(totals.carbs),
+          fat: round1(totals.fat),
+          fiber: round1(totals.fiber),
+          type: getAppDayType(day)
+        };
+      });
+  }
+
+  async function postToSheet(payload, { keepalive = false } = {}) {
+    const url = syncConfig.url.trim();
+    if (!isValidSyncUrl(url)) {
+      throw new Error('Invalid Web App URL (must start with https://)');
+    }
+    const bodyStr = JSON.stringify(payload);
+    const fetchOpts = {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: bodyStr
+    };
+    if (keepalive && bodyStr.length < 60000) {
+      fetchOpts.keepalive = true;
+    }
+    const res = await fetch(url, fetchOpts);
+    const text = await res.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch (_) {
+      throw new Error('Invalid response from Google Sheet script');
+    }
+    if (!res.ok) {
+      throw new Error((json && json.error) || `HTTP ${res.status}`);
+    }
+    if (json && json.error) {
+      throw new Error(String(json.error));
+    }
+    return json || {};
+  }
+
+  function scheduleDebouncedSync() {
+    if (!isSyncConfiguredAndEnabled()) return;
+    syncConfig.pending = true;
+    saveSyncConfig();
+    if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = setTimeout(() => {
+      syncDebounceTimer = null;
+      triggerCloudSync({ reason: 'change' });
+    }, 3000);
+  }
+
+  async function triggerCloudSync({ manual = false, keepalive = false } = {}) {
+    if (!isSyncConfiguredAndEnabled()) {
+      updateSyncChip();
+      return false;
+    }
+    if (navigator.onLine === false) {
+      syncConfig.pending = true;
+      saveSyncConfig();
+      updateSyncChip();
+      if (manual) showToast('Offline — will sync when back online');
+      return false;
+    }
+    if (isSyncing) return false;
+
+    isSyncing = true;
+    updateSyncChip();
+
+    try {
+      const savePayload = {
+        key: syncConfig.key,
+        action: 'save',
+        device: syncConfig.device,
+        rows: buildSyncSaveRows(),
+        state: buildCleanStateSnapshot()
+      };
+      await postToSheet(savePayload, { keepalive });
+
+      // Seed past Excel history once on first successful sync
+      if (!syncConfig.seededHistory && pastRecords.length > 0 && !keepalive) {
+        const seedRows = pastRecords.map((r) => [
+          r.date,
+          r.weight !== null ? r.weight : '',
+          Math.round(safeNum(r.kcal)),
+          round1(r.protein),
+          round1(r.carbs),
+          round1(r.fat),
+          round1(r.fiber)
+        ]);
+        await postToSheet({
+          key: syncConfig.key,
+          action: 'seedHistory',
+          rows: seedRows
+        });
+        syncConfig.seededHistory = true;
+      }
+
+      syncConfig.lastSyncedAt = formatSyncTimestamp(new Date());
+      syncConfig.lastError = null;
+      syncConfig.pending = false;
+      saveSyncConfig();
+      if (manual) showToast('Synced to Google Sheet');
+      return true;
+    } catch (err) {
+      syncConfig.lastError = (err && err.message) ? String(err.message) : 'Sync failed';
+      syncConfig.pending = true;
+      saveSyncConfig();
+      if (manual) showToast(`Sync failed: ${syncConfig.lastError}`);
+      return false;
+    } finally {
+      isSyncing = false;
+      updateSyncChip();
+    }
+  }
+
+  function flushPendingSyncOnBackground() {
+    if (!isSyncConfiguredAndEnabled()) return;
+    if (syncDebounceTimer) {
+      clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = null;
+      syncConfig.pending = true;
+      saveSyncConfig();
+    }
+    if (syncConfig.pending && navigator.onLine !== false) {
+      triggerCloudSync({ keepalive: true });
+    }
+  }
+
+  async function restoreFromCloud() {
+    if (!isValidSyncUrl(syncConfig.url) || !syncConfig.key || !syncConfig.device) {
+      showToast('Enter Web App URL, Secret Key, and Device Name first');
+      return;
+    }
+    if (navigator.onLine === false) {
+      showToast('You are offline');
+      return;
+    }
+
+    const ok = await openConfirmDialog({
+      title: 'Restore from cloud?',
+      message: `Load saved data for "${syncConfig.device}" from your Google Sheet and replace this device's current data?`,
+      confirmLabel: 'Restore',
+      destructive: true
+    });
+    if (!ok) return;
+
+    isSyncing = true;
+    updateSyncChip();
+    try {
+      const res = await postToSheet({
+        key: syncConfig.key,
+        action: 'load',
+        device: syncConfig.device
+      });
+      if (!res || !res.state) {
+        throw new Error(`No cloud backup found for "${syncConfig.device}"`);
+      }
+      const validated = sanitizeImportedState(res.state);
+      if (!validated) {
+        throw new Error('Cloud data format is invalid');
+      }
+      state = validated;
+      seedPastWeightsIntoState();
+      saveState({ skipSync: true });
+      syncConfig.lastSyncedAt = formatSyncTimestamp(new Date());
+      syncConfig.lastError = null;
+      syncConfig.pending = false;
+      saveSyncConfig();
+      closeSheet();
+      renderAll();
+      showToast(`Restored "${syncConfig.device}" from cloud`);
+    } catch (err) {
+      syncConfig.lastError = (err && err.message) ? String(err.message) : 'Restore failed';
+      saveSyncConfig();
+      showToast(`Restore failed: ${syncConfig.lastError}`);
+    } finally {
+      isSyncing = false;
+      updateSyncChip();
     }
   }
 
@@ -495,7 +1141,7 @@
 
     const clean = createDefaultState();
 
-    // Days
+    // Days (meals and/or manual entry)
     const dateKeyRe = /^\d{4}-\d{2}-\d{2}$/;
     Object.keys(raw.days).forEach((dateKey) => {
       if (!dateKeyRe.test(dateKey)) return;
@@ -504,10 +1150,18 @@
       const meals = Array.isArray(dayObj.meals)
         ? dayObj.meals.map((m, idx) => sanitizeMeal(m, idx)).filter(Boolean)
         : [];
-      if (meals.length > 0) {
-        clean.days[dateKey] = { date: dateKey, meals };
+      const manual = sanitizeManualEntry(dayObj.manual);
+      if (meals.length > 0 || manual) {
+        const cleanDay = { date: dateKey, meals };
+        if (manual) cleanDay.manual = manual;
+        clean.days[dateKey] = cleanDay;
       }
     });
+
+    // Weight log (optional in older v1 backups)
+    if (Array.isArray(raw.weightLog)) {
+      clean.weightLog = sanitizeWeightLog(raw.weightLog);
+    }
 
     // Favourites
     if (Array.isArray(raw.favorites)) {
@@ -830,7 +1484,7 @@
 
   function pruneEmptyDay(dateKey) {
     const day = state.days[dateKey];
-    if (day && (!day.meals || day.meals.length === 0)) {
+    if (day && (!day.meals || day.meals.length === 0) && !day.manual) {
       delete state.days[dateKey];
     }
   }
@@ -1119,7 +1773,7 @@
   }
 
   /* ==================== SUMMARY CARD TEMPLATE ==================== */
-  function renderSummaryCardHtml(totals, showTargets, totalCost = 0) {
+  function renderSummaryCardHtml(totals, showTargets, totalCost = 0, weightKg = null) {
     const share = calcMacroShare(totals);
     const targets = state.settings.targets;
 
@@ -1133,11 +1787,13 @@
       }
     }
 
+    const weightText = fmtWeight(weightKg);
+    const weightNoteHtml = weightText ? `<div class="summary-weight-note tabular">${esc(weightText)}</div>` : '';
     const costText = fmtRupees(totalCost);
     const costNoteHtml = costText ? `<div class="summary-cost-note tabular">${esc(costText)}</div>` : '';
     const topRightHtml =
-      kcalNoteHtml || costNoteHtml
-        ? `<div class="summary-top-right">${kcalNoteHtml}${costNoteHtml}</div>`
+      kcalNoteHtml || weightNoteHtml || costNoteHtml
+        ? `<div class="summary-top-right">${kcalNoteHtml}${weightNoteHtml}${costNoteHtml}</div>`
         : '';
 
     const macroRow = (key, label, colorClass) => {
@@ -1206,12 +1862,14 @@
 
     dateLabel.textContent = formatDisplayDate(currentTodayKey);
 
-    const meals = getTodayMeals();
-    const totals = sumMealsMacros(meals);
-    const totalCost = sumMealsCost(meals);
+    const todayDay = getDayRecord(currentTodayKey, false);
+    const meals = todayDay && Array.isArray(todayDay.meals) ? todayDay.meals : [];
+    const todayManual = todayDay && todayDay.manual ? todayDay.manual : null;
+    const totals = calcAppDayTotals(todayDay);
+    const totalCost = calcAppDayCost(todayDay);
     summaryMount.innerHTML = renderSummaryCardHtml(totals, state.settings.targetsEnabled, totalCost);
 
-    if (meals.length === 0) {
+    if (meals.length === 0 && !todayManual) {
       mealsMount.innerHTML = `
         <div class="card empty-card">
           <h2 class="empty-title">No meals logged yet</h2>
@@ -1227,7 +1885,41 @@
 
     const prevScrollTop = mealsMount.scrollTop;
 
-    mealsMount.innerHTML = meals
+    const manualCardHtml = todayManual
+      ? `
+        <article class="card manual-day-card">
+          <div class="manual-day-top">
+            <div style="min-width:0;flex:1;">
+              <div class="manual-day-title">
+                <span>Manual entry</span>
+                <span class="label-tag tag-manual">${todayManual.mode === 'replace' ? 'Replace day' : 'Added to day'}</span>
+              </div>
+              <div class="meal-macro-line tabular">
+                <span class="color-protein">P ${esc(fmtMacro(todayManual.protein))}g</span>
+                <span class="color-carbs">C ${esc(fmtMacro(todayManual.carbs))}g</span>
+                <span class="color-fat">F ${esc(fmtMacro(todayManual.fat))}g</span>
+                <span class="color-fiber">Fib ${esc(fmtMacro(todayManual.fiber))}g</span>
+              </div>
+              ${todayManual.note ? `<p class="manual-day-note">${esc(todayManual.note)}</p>` : ''}
+              ${
+                todayManual.mode === 'replace' && meals.length > 0
+                  ? '<p class="manual-day-note">Today\'s meals below are ignored while Replace day is active.</p>'
+                  : ''
+              }
+            </div>
+            <span class="meal-kcal tabular">${esc(fmtKcal(todayManual.kcal))}<small>kcal</small></span>
+          </div>
+          <div class="manual-day-actions">
+            <button type="button" class="meal-action-link" data-edit-manual-date="${esc(currentTodayKey)}">Edit manual</button>
+            <button type="button" class="meal-action-link danger" data-delete-manual-date="${esc(currentTodayKey)}">Delete</button>
+          </div>
+        </article>
+      `
+      : '';
+
+    mealsMount.innerHTML =
+      manualCardHtml +
+      meals
       .map((meal) => {
         const mt = sumItemListMacros(meal.items);
         const mealCostText = fmtRupees(sumItemListCost(meal.items));
@@ -1566,17 +2258,201 @@
     mountEl.innerHTML = sections.join('');
   }
 
+  /* ==================== OVERVIEW (WEEKLY / MONTHLY AVERAGES) ==================== */
+  function getMondayKey(dateKey) {
+    const d = parseLocalDateKey(dateKey);
+    const dow = d.getDay(); // 0=Sun, 1=Mon, ...
+    const diff = dow === 0 ? -6 : 1 - dow;
+    d.setDate(d.getDate() + diff);
+    return getLocalDateKey(d);
+  }
+
+  function formatWeekRangeLabel(mondayKey) {
+    const start = parseLocalDateKey(mondayKey);
+    const end = parseLocalDateKey(mondayKey);
+    end.setDate(end.getDate() + 6);
+    try {
+      const sFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(start);
+      const eFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(end);
+      return `${sFmt} – ${eFmt}`;
+    } catch (_) {
+      return `${mondayKey}`;
+    }
+  }
+
+  function formatMonthLabel(monthKey) {
+    const [y, m] = monthKey.split('-').map(Number);
+    const d = new Date(y, (m || 1) - 1, 1);
+    try {
+      return new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(d);
+    } catch (_) {
+      return monthKey;
+    }
+  }
+
+  function computeOverviewPeriods(mode) {
+    const allDays = getAllMergedLoggedDays(true); // include today if logged
+    if (allDays.length === 0) return [];
+
+    const groups = {};
+    for (let i = 0; i < allDays.length; i++) {
+      const rec = allDays[i];
+      const periodKey = mode === 'monthly' ? rec.date.slice(0, 7) : getMondayKey(rec.date);
+      if (!groups[periodKey]) groups[periodKey] = [];
+      groups[periodKey].push(rec);
+    }
+
+    return Object.keys(groups)
+      .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0)) // newest first
+      .map((periodKey) => {
+        const list = groups[periodKey].slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+        const n = list.length;
+        let kcalSum = 0;
+        let pSum = 0;
+        let cSum = 0;
+        let fSum = 0;
+        let fibSum = 0;
+        const weights = [];
+
+        for (let i = 0; i < n; i++) {
+          const t = list[i].totals;
+          kcalSum += safeNum(t.kcal);
+          pSum += safeNum(t.protein);
+          cSum += safeNum(t.carbs);
+          fSum += safeNum(t.fat);
+          fibSum += safeNum(t.fiber);
+          if (list[i].weight !== null && Number.isFinite(list[i].weight)) {
+            weights.push(list[i].weight);
+          }
+        }
+
+        const avgWeight = weights.length > 0
+          ? round1(weights.reduce((acc, w) => acc + w, 0) / weights.length)
+          : null;
+        const weightChange = weights.length >= 2
+          ? round1(weights[weights.length - 1] - weights[0])
+          : null;
+
+        return {
+          key: periodKey,
+          label: mode === 'monthly' ? formatMonthLabel(periodKey) : formatWeekRangeLabel(periodKey),
+          daysLogged: n,
+          avgWeight,
+          weightChange,
+          avgKcal: kcalSum / n,
+          avgProtein: pSum / n,
+          avgCarbs: cSum / n,
+          avgFat: fSum / n,
+          avgFiber: fibSum / n
+        };
+      });
+  }
+
+  function renderOverviewHtml() {
+    const periods = computeOverviewPeriods(overviewMode);
+    if (periods.length === 0) return '';
+
+    const showTargets = Boolean(state.settings.targetsEnabled);
+    const targets = state.settings.targets || {};
+    const visible = overviewExpanded ? periods : periods.slice(0, 4);
+
+    const fmtDiff = (avg, target, unit) => {
+      if (!showTargets || !(safeNum(target) > 0)) return '';
+      const d = avg - safeNum(target);
+      const rounded = unit === 'kcal' ? Math.round(d) : round1(d);
+      const sign = rounded > 0 ? '+' : '';
+      const cls = rounded > 0 ? 'overview-target-diff over' : 'overview-target-diff';
+      const valStr = unit === 'kcal' ? `${sign}${rounded}` : `${sign}${fmtMacro(rounded)}${unit}`;
+      return `<span class="${cls} tabular">${esc(valStr)} vs tgt</span>`;
+    };
+
+    const periodsHtml = visible
+      .map((p) => {
+        const dayStr = p.daysLogged === 1 ? '1 day logged' : `${p.daysLogged} days logged`;
+        let weightHtml = '';
+        if (p.avgWeight !== null) {
+          let deltaHtml = '';
+          if (p.weightChange !== null) {
+            const sign = p.weightChange > 0 ? '+' : '';
+            const cls = p.weightChange < 0 ? 'down' : p.weightChange > 0 ? 'up' : '';
+            deltaHtml = `<span class="overview-delta ${cls}">(${sign}${p.weightChange.toFixed(1)} kg)</span>`;
+          }
+          weightHtml = `<span class="overview-weight tabular">${esc(p.avgWeight.toFixed(1))} kg${deltaHtml}</span>`;
+        }
+
+        return `
+          <div class="overview-period">
+            <div class="overview-period-head">
+              <span class="overview-period-label">${esc(p.label)}</span>
+              <span class="overview-period-days tabular">${esc(dayStr)}</span>
+            </div>
+            <div class="overview-period-stats">
+              <div>
+                <span class="overview-kcal tabular">${esc(fmtKcal(p.avgKcal))}<small>kcal/day</small></span>
+                ${fmtDiff(p.avgKcal, targets.kcal, 'kcal')}
+              </div>
+              ${weightHtml}
+            </div>
+            <div class="overview-macros tabular">
+              <div class="overview-macro-cell">
+                <span class="color-protein">Protein</span>
+                <strong>${esc(fmtMacro(p.avgProtein))}g</strong>
+                ${fmtDiff(p.avgProtein, targets.protein, 'g')}
+              </div>
+              <div class="overview-macro-cell">
+                <span class="color-carbs">Carbs</span>
+                <strong>${esc(fmtMacro(p.avgCarbs))}g</strong>
+                ${fmtDiff(p.avgCarbs, targets.carbs, 'g')}
+              </div>
+              <div class="overview-macro-cell">
+                <span class="color-fat">Fat</span>
+                <strong>${esc(fmtMacro(p.avgFat))}g</strong>
+                ${fmtDiff(p.avgFat, targets.fat, 'g')}
+              </div>
+              <div class="overview-macro-cell">
+                <span class="color-fiber">Fiber</span>
+                <strong>${esc(fmtMacro(p.avgFiber))}g</strong>
+                ${fmtDiff(p.avgFiber, targets.fiber, 'g')}
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const moreBtnHtml =
+      periods.length > 4
+        ? `<button type="button" class="overview-more-btn" data-overview-more="1">${
+            overviewExpanded ? 'Show recent' : `Show all ${periods.length} ${overviewMode === 'monthly' ? 'months' : 'weeks'}`
+          }</button>`
+        : '';
+
+    return `
+      <div class="card overview-card">
+        <div class="overview-header">
+          <h2 class="overview-title">Overview</h2>
+          <div class="overview-toggle" role="tablist" aria-label="Overview period">
+            <button type="button" class="overview-toggle-btn ${overviewMode === 'weekly' ? 'active' : ''}" data-overview-mode="weekly" role="tab" aria-selected="${overviewMode === 'weekly' ? 'true' : 'false'}">Weekly</button>
+            <button type="button" class="overview-toggle-btn ${overviewMode === 'monthly' ? 'active' : ''}" data-overview-mode="monthly" role="tab" aria-selected="${overviewMode === 'monthly' ? 'true' : 'false'}">Monthly</button>
+          </div>
+        </div>
+        <div class="overview-list">${periodsHtml}</div>
+        ${moreBtnHtml}
+      </div>
+    `;
+  }
+
   /* ==================== RENDER HISTORY TAB ==================== */
   function renderHistory() {
     const mount = document.getElementById('historyListMount');
     if (!mount) return;
 
-    const pastKeys = Object.keys(state.days)
-      .filter((k) => k < currentTodayKey && state.days[k] && Array.isArray(state.days[k].meals) && state.days[k].meals.length > 0)
-      .sort((a, b) => (a < b ? 1 : -1));
+    const overviewHtml = renderOverviewHtml();
+    const historyDays = getAllMergedLoggedDays(false);
 
-    if (pastKeys.length === 0) {
+    if (historyDays.length === 0) {
       mount.innerHTML = `
+        ${overviewHtml}
         <div class="card empty-card">
           <h2 class="empty-title">No past days yet</h2>
           <p class="empty-desc">Your logged days appear here automatically after midnight as saved snapshots.</p>
@@ -1585,23 +2461,44 @@
       return;
     }
 
+    const prevScrollTop = mount.scrollTop;
+
     mount.innerHTML = `
+      ${overviewHtml}
       <div class="card">
         <ul class="food-list">
-          ${pastKeys
-            .map((dateKey) => {
-              const day = state.days[dateKey];
-              const totals = sumMealsMacros(day.meals);
-              const dayCostText = fmtRupees(sumMealsCost(day.meals));
-              const mealCount = day.meals.length;
-              const mealText = mealCount === 1 ? '1 meal' : `${mealCount} meals`;
+          ${historyDays
+            .map((rec) => {
+              const totals = rec.totals;
+              const dayCostText = fmtRupees(rec.cost);
+              const weightText = fmtWeight(rec.weight);
+              const metaParts = [];
+              if (weightText) {
+                metaParts.push(`<span class="history-weight-text">${esc(weightText)}</span>`);
+              }
+              if (rec.source === 'app' && rec.mealCount > 0) {
+                const mealText = rec.mealCount === 1 ? '1 meal' : `${rec.mealCount} meals`;
+                metaParts.push(`<span>${esc(mealText)}</span>`);
+              }
+
+              const tagsHtml = [];
+              if (rec.source === 'excel') {
+                tagsHtml.push('<span class="label-tag tag-excel">Excel</span>');
+              }
+              if (rec.hasManual) {
+                tagsHtml.push('<span class="label-tag tag-manual">Manual</span>');
+              }
+
               return `
                 <li class="history-row">
-                  <button type="button" class="history-row-btn" data-open-history-day="${esc(dateKey)}">
+                  <button type="button" class="history-row-btn" data-open-history-day="${esc(rec.date)}">
                     <div>
-                      <div class="history-date">${esc(formatShortDate(dateKey))}</div>
+                      <div class="history-date-row">
+                        <span class="history-date">${esc(formatShortDate(rec.date))}</span>
+                        ${tagsHtml.join('')}
+                      </div>
                       <div class="history-macros tabular">
-                        <span>${esc(mealText)}</span>
+                        ${metaParts.join('')}
                         <span class="color-protein">P ${esc(fmtMacro(totals.protein))}g</span>
                         <span class="color-carbs">C ${esc(fmtMacro(totals.carbs))}g</span>
                         <span class="color-fat">F ${esc(fmtMacro(totals.fat))}g</span>
@@ -1625,6 +2522,8 @@
         </ul>
       </div>
     `;
+
+    mount.scrollTop = prevScrollTop;
   }
 
   /* ==================== FOOD DETAIL & ADD-TO-MEAL SHEET ==================== */
@@ -2668,16 +3567,267 @@
     );
   }
 
+  /* ==================== MANUAL KCAL/MACROS ENTRY SHEET ==================== */
+  function openManualEntrySheet(defaultDateKey, { returnToDayDetail = false } = {}) {
+    const initialDate =
+      typeof defaultDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(defaultDateKey)
+        ? defaultDateKey
+        : currentTodayKey;
+
+    openSheet('Manual macros', (body) => {
+      const getExisting = (dateKey) => {
+        const d = state.days[dateKey];
+        return d && d.manual ? d.manual : null;
+      };
+
+      const initManual = getExisting(initialDate);
+      let selectedMode = initManual ? initManual.mode : 'add';
+
+      body.innerHTML = `
+        <div class="sheet-group">
+          <div class="field-row">
+            <label class="field-label" for="meDate">Date</label>
+            <input type="date" id="meDate" class="field-input tabular" value="${esc(initialDate)}" />
+          </div>
+          <div class="field-row">
+            <span class="field-label">Mode</span>
+            <div class="segmented" role="tablist" aria-label="Manual entry mode">
+              <button type="button" class="segmented-btn ${selectedMode === 'add' ? 'active' : ''}" data-me-mode="add" role="tab" aria-selected="${selectedMode === 'add' ? 'true' : 'false'}">Add to day</button>
+              <button type="button" class="segmented-btn ${selectedMode === 'replace' ? 'active' : ''}" data-me-mode="replace" role="tab" aria-selected="${selectedMode === 'replace' ? 'true' : 'false'}">Replace day</button>
+            </div>
+            <p class="settings-note" id="meModeHint"></p>
+          </div>
+        </div>
+
+        <div class="sheet-group">
+          <p class="sheet-kicker">Manual calories &amp; macros</p>
+          <div class="macro-inputs-grid">
+            <div class="field-row">
+              <label class="field-label" for="meKcal">Calories (kcal)</label>
+              <input type="text" inputmode="decimal" id="meKcal" class="field-input tabular" placeholder="0" value="${esc(initManual ? fmtKcal(initManual.kcal) : '')}" />
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="meProtein">Protein (g)</label>
+              <input type="text" inputmode="decimal" id="meProtein" class="field-input tabular" placeholder="0" value="${esc(initManual ? fmtMacro(initManual.protein) : '')}" />
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="meCarbs">Carbs (g)</label>
+              <input type="text" inputmode="decimal" id="meCarbs" class="field-input tabular" placeholder="0" value="${esc(initManual ? fmtMacro(initManual.carbs) : '')}" />
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="meFat">Fat (g)</label>
+              <input type="text" inputmode="decimal" id="meFat" class="field-input tabular" placeholder="0" value="${esc(initManual ? fmtMacro(initManual.fat) : '')}" />
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="meFiber">Fiber (g)</label>
+              <input type="text" inputmode="decimal" id="meFiber" class="field-input tabular" placeholder="0" value="${esc(initManual ? fmtMacro(initManual.fiber) : '0')}" />
+            </div>
+          </div>
+          <div class="field-row" style="margin-top:12px;">
+            <label class="field-label" for="meNote">Note (optional)</label>
+            <input type="text" id="meNote" class="field-input" maxlength="200" placeholder="e.g. Cheat day, dinner outside" value="${esc(initManual ? initManual.note : '')}" />
+          </div>
+          <p class="field-error" id="meError" hidden></p>
+        </div>
+
+        <div class="sheet-btn-stack">
+          <button type="button" class="btn btn-primary btn-full" id="saveManualBtn">Save manual entry</button>
+          <button type="button" class="btn btn-danger btn-full" id="deleteManualBtn" ${initManual ? '' : 'hidden'}>Delete manual entry</button>
+        </div>
+      `;
+
+      const dateInput = body.querySelector('#meDate');
+      const modeHint = body.querySelector('#meModeHint');
+      const kcalInput = body.querySelector('#meKcal');
+      const proteinInput = body.querySelector('#meProtein');
+      const carbsInput = body.querySelector('#meCarbs');
+      const fatInput = body.querySelector('#meFat');
+      const fiberInput = body.querySelector('#meFiber');
+      const noteInput = body.querySelector('#meNote');
+      const errEl = body.querySelector('#meError');
+      const deleteBtn = body.querySelector('#deleteManualBtn');
+
+      const updateModeUI = () => {
+        body.querySelectorAll('[data-me-mode]').forEach((btn) => {
+          const isAct = btn.dataset.meMode === selectedMode;
+          btn.classList.toggle('active', isAct);
+          btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        });
+        modeHint.textContent =
+          selectedMode === 'replace'
+            ? "Replaces that day's totals — any logged meals for that date are ignored."
+            : "Adds these macros on top of that day's logged meals.";
+      };
+
+      updateModeUI();
+
+      body.querySelectorAll('[data-me-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedMode = btn.dataset.meMode === 'replace' ? 'replace' : 'add';
+          updateModeUI();
+        });
+      });
+
+      dateInput.addEventListener('change', () => {
+        const dKey = dateInput.value;
+        const existing = getExisting(dKey);
+        if (existing) {
+          selectedMode = existing.mode;
+          kcalInput.value = fmtKcal(existing.kcal);
+          proteinInput.value = fmtMacro(existing.protein);
+          carbsInput.value = fmtMacro(existing.carbs);
+          fatInput.value = fmtMacro(existing.fat);
+          fiberInput.value = fmtMacro(existing.fiber);
+          noteInput.value = existing.note || '';
+          deleteBtn.hidden = false;
+        } else {
+          selectedMode = 'add';
+          kcalInput.value = '';
+          proteinInput.value = '';
+          carbsInput.value = '';
+          fatInput.value = '';
+          fiberInput.value = '0';
+          noteInput.value = '';
+          deleteBtn.hidden = true;
+        }
+        errEl.hidden = true;
+        updateModeUI();
+      });
+
+      body.querySelector('#saveManualBtn').addEventListener('click', () => {
+        const dateKey = String(dateInput.value || '').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+          errEl.textContent = 'Select a valid date.';
+          errEl.hidden = false;
+          return;
+        }
+        const kcal = parseDecimalInput(kcalInput.value);
+        const protein = proteinInput.value.trim() === '' ? 0 : parseDecimalInput(proteinInput.value);
+        const carbs = carbsInput.value.trim() === '' ? 0 : parseDecimalInput(carbsInput.value);
+        const fat = fatInput.value.trim() === '' ? 0 : parseDecimalInput(fatInput.value);
+        const fiber = fiberInput.value.trim() === '' ? 0 : parseDecimalInput(fiberInput.value);
+
+        if ([kcal, protein, carbs, fat, fiber].some((n) => !Number.isFinite(n) || n < 0)) {
+          errEl.textContent = 'Enter 0 or a positive number for calories and macros.';
+          errEl.hidden = false;
+          return;
+        }
+        if (kcal > 25000 || protein > 5000 || carbs > 5000 || fat > 5000 || fiber > 5000) {
+          errEl.textContent = 'Values are too large — double-check your entry.';
+          errEl.hidden = false;
+          return;
+        }
+        errEl.hidden = true;
+
+        const day = getDayRecord(dateKey, true);
+        day.manual = {
+          kcal: round1(kcal),
+          protein: round1(protein),
+          carbs: round1(carbs),
+          fat: round1(fat),
+          fiber: round1(fiber),
+          note: noteInput.value.trim().slice(0, 200),
+          mode: selectedMode,
+          updatedAt: Date.now()
+        };
+        saveState();
+        renderToday();
+        renderHistory();
+        showToast('Manual entry saved');
+
+        if (returnToDayDetail && dateKey < currentTodayKey) {
+          openHistoryDaySheet(dateKey);
+        } else {
+          closeSheet();
+        }
+      });
+
+      deleteBtn.addEventListener('click', async () => {
+        const dateKey = String(dateInput.value || '').trim();
+        const day = state.days[dateKey];
+        if (!day || !day.manual) return;
+        const ok = await openConfirmDialog({
+          title: 'Delete manual entry?',
+          message: `Remove the manual macro entry for ${formatShortDate(dateKey)}?`,
+          confirmLabel: 'Delete',
+          destructive: true
+        });
+        if (!ok) return;
+        delete day.manual;
+        pruneEmptyDay(dateKey);
+        saveState();
+        renderToday();
+        renderHistory();
+        showToast('Manual entry deleted');
+
+        if (returnToDayDetail && getMergedDayRecord(dateKey) && dateKey < currentTodayKey) {
+          openHistoryDaySheet(dateKey);
+        } else {
+          closeSheet();
+        }
+      });
+    });
+  }
+
   /* ==================== HISTORY DAY DETAIL SHEET ==================== */
   function openHistoryDaySheet(dateKey) {
-    const day = state.days[dateKey];
-    if (!day) return;
-
-    const totals = sumMealsMacros(day.meals);
-    const dayCost = sumMealsCost(day.meals);
+    const rec = getMergedDayRecord(dateKey);
+    if (!rec) return;
 
     openSheet(formatShortDate(dateKey), (body) => {
-      const mealsHtml = day.meals
+      if (rec.source === 'excel') {
+        body.innerHTML = `
+          ${renderSummaryCardHtml(rec.totals, false, 0, rec.weight)}
+          <div class="notice-box">
+            <strong>Past Excel log (read-only)</strong> — Imported from your previous spreadsheet. This record cannot be edited or deleted.
+          </div>
+          <div class="sheet-btn-stack" style="margin-top:16px;">
+            <button type="button" class="btn btn-tinted btn-full" id="histAddManualBtn">Add manual macros</button>
+          </div>
+        `;
+        body.querySelector('#histAddManualBtn').addEventListener('click', () => {
+          openManualEntrySheet(dateKey, { returnToDayDetail: true });
+        });
+        return;
+      }
+
+      const day = rec.day;
+      const manual = day.manual || null;
+      const meals = Array.isArray(day.meals) ? day.meals : [];
+
+      const manualBlockHtml = manual
+        ? `
+          <div class="sheet-group">
+            <div class="manual-day-top">
+              <div style="min-width:0;flex:1;">
+                <div class="manual-day-title">
+                  <span>Manual entry</span>
+                  <span class="label-tag tag-manual">${manual.mode === 'replace' ? 'Replace day' : 'Added to day'}</span>
+                </div>
+                <div class="meal-macro-line tabular">
+                  <span class="color-protein">P ${esc(fmtMacro(manual.protein))}g</span>
+                  <span class="color-carbs">C ${esc(fmtMacro(manual.carbs))}g</span>
+                  <span class="color-fat">F ${esc(fmtMacro(manual.fat))}g</span>
+                  <span class="color-fiber">Fib ${esc(fmtMacro(manual.fiber))}g</span>
+                </div>
+                ${manual.note ? `<p class="manual-day-note">${esc(manual.note)}</p>` : ''}
+                ${
+                  manual.mode === 'replace' && meals.length > 0
+                    ? '<p class="manual-day-note">Logged meals below are ignored while Replace day is active.</p>'
+                    : ''
+                }
+              </div>
+              <span class="meal-kcal tabular">${esc(fmtKcal(manual.kcal))}<small>kcal</small></span>
+            </div>
+            <div class="manual-day-actions">
+              <button type="button" class="meal-action-link" id="histEditManualBtn">Edit manual</button>
+              <button type="button" class="meal-action-link danger" id="histDeleteManualBtn">Delete</button>
+            </div>
+          </div>
+        `
+        : '';
+
+      const mealsHtml = meals
         .map((meal) => {
           const mt = sumItemListMacros(meal.items);
           const mealCostText = fmtRupees(sumItemListCost(meal.items));
@@ -2740,44 +3890,83 @@
         .join('');
 
       body.innerHTML = `
-        ${renderSummaryCardHtml(totals, false, dayCost)}
+        ${renderSummaryCardHtml(rec.totals, false, rec.cost, rec.weight)}
+        ${manualBlockHtml}
         ${mealsHtml}
         <div class="sheet-btn-stack" style="margin-top:16px;">
-          <button type="button" class="btn btn-tinted btn-full" id="histCopyTodayBtn">Copy meals to Today</button>
+          <button type="button" class="btn btn-tinted btn-full" id="histAddManualBtn">${manual ? 'Edit manual macros' : 'Add manual macros'}</button>
+          ${meals.length > 0 ? '<button type="button" class="btn btn-tinted btn-full" id="histCopyTodayBtn">Copy meals to Today</button>' : ''}
           <button type="button" class="btn btn-danger btn-full" id="histDeleteDayBtn">Delete this day</button>
         </div>
       `;
 
-      body.querySelector('#histCopyTodayBtn').addEventListener('click', async () => {
-        const existing = getTodayMeals();
-        if (existing.length > 0) {
+      body.querySelector('#histAddManualBtn').addEventListener('click', () => {
+        openManualEntrySheet(dateKey, { returnToDayDetail: true });
+      });
+
+      const editManualBtn = body.querySelector('#histEditManualBtn');
+      if (editManualBtn) {
+        editManualBtn.addEventListener('click', () => {
+          openManualEntrySheet(dateKey, { returnToDayDetail: true });
+        });
+      }
+
+      const deleteManualBtn = body.querySelector('#histDeleteManualBtn');
+      if (deleteManualBtn) {
+        deleteManualBtn.addEventListener('click', async () => {
           const ok = await openConfirmDialog({
-            title: 'Copy meals to Today?',
-            message: 'This will add these meals to Today alongside your current meals.',
-            confirmLabel: 'Copy meals'
+            title: 'Delete manual entry?',
+            message: `Remove the manual macro entry for ${formatShortDate(dateKey)}?`,
+            confirmLabel: 'Delete',
+            destructive: true
           });
           if (!ok) return;
-        }
-        const today = getDayRecord(currentTodayKey, true);
-        day.meals.forEach((m) => {
-          today.meals.push({
-            id: uid('m'),
-            name: m.name,
-            expanded: true,
-            items: cloneSnapshotItems(m.items)
-          });
+          delete day.manual;
+          pruneEmptyDay(dateKey);
+          saveState();
+          renderHistory();
+          showToast('Manual entry deleted');
+          if (getMergedDayRecord(dateKey)) {
+            openHistoryDaySheet(dateKey);
+          } else {
+            closeSheet();
+          }
         });
-        saveState();
-        renderToday();
-        closeSheet();
-        switchTab('today');
-        showToast('Copied meals to Today');
-      });
+      }
+
+      const copyBtn = body.querySelector('#histCopyTodayBtn');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', async () => {
+          const existing = getTodayMeals();
+          if (existing.length > 0) {
+            const ok = await openConfirmDialog({
+              title: 'Copy meals to Today?',
+              message: 'This will add these meals to Today alongside your current meals.',
+              confirmLabel: 'Copy meals'
+            });
+            if (!ok) return;
+          }
+          const today = getDayRecord(currentTodayKey, true);
+          meals.forEach((m) => {
+            today.meals.push({
+              id: uid('m'),
+              name: m.name,
+              expanded: true,
+              items: cloneSnapshotItems(m.items)
+            });
+          });
+          saveState();
+          renderToday();
+          closeSheet();
+          switchTab('today');
+          showToast('Copied meals to Today');
+        });
+      }
 
       body.querySelector('#histDeleteDayBtn').addEventListener('click', async () => {
         const ok = await openConfirmDialog({
           title: 'Delete day?',
-          message: `Permanently delete ${formatShortDate(dateKey)} and all of its meals?`,
+          message: `Permanently delete ${formatShortDate(dateKey)} and all of its logged data?`,
           confirmLabel: 'Delete day',
           destructive: true
         });
@@ -2807,6 +3996,14 @@
       const lastExportText = s.lastExportAt
         ? `Last exported: ${s.lastExportAt}`
         : 'Not exported yet';
+      const todayWeight = getWeightForDate(currentTodayKey);
+      const latestWeight = getLatestWeightEntry();
+      const latestWeightNote = latestWeight
+        ? `Latest: ${latestWeight.kg.toFixed(1)} kg · ${formatShortDate(latestWeight.date)}`
+        : 'No weight logged yet';
+      const lastSyncedText = syncConfig.lastSyncedAt
+        ? `Last synced: ${syncConfig.lastSyncedAt}`
+        : 'Not synced yet';
 
       let installSectionHtml = '';
       if (!standalone) {
@@ -2833,7 +4030,20 @@
       }
 
       body.innerHTML = `
-        <p class="section-heading" style="margin-top:0;">Daily targets (optional)</p>
+        <p class="section-heading" style="margin-top:0;">Body weight</p>
+        <div class="sheet-group">
+          <div class="field-row">
+            <label class="field-label" for="weightInput">Current weight (kg)</label>
+            <div class="inline-input-row">
+              <input type="text" inputmode="decimal" id="weightInput" class="field-input tabular" placeholder="e.g. 65.5" value="${esc(todayWeight !== null ? todayWeight.toFixed(1) : '')}" autocomplete="off" />
+              <button type="button" class="btn btn-primary" id="saveWeightBtn">Save</button>
+            </div>
+          </div>
+          <p class="settings-note tabular" id="weightLatestNote">${esc(latestWeightNote)}</p>
+          <p class="field-error" id="weightError" hidden></p>
+        </div>
+
+        <p class="section-heading">Daily targets (optional)</p>
         <div class="sheet-group-flush">
           <div class="settings-row">
             <label class="settings-row-label" for="toggleTargets">Show daily targets</label>
@@ -2870,6 +4080,43 @@
           </div>
         </div>
 
+        <p class="section-heading">Cloud Sync (Google Sheet)</p>
+        <div class="sheet-group-flush">
+          <div class="settings-row">
+            <label class="settings-row-label" for="toggleCloudSync">Enable sync</label>
+            <label class="ios-switch">
+              <input type="checkbox" id="toggleCloudSync" ${syncConfig.enabled ? 'checked' : ''} />
+              <span class="ios-switch-track"></span>
+            </label>
+          </div>
+          <div style="padding:14px 16px;border-top:1px solid var(--separator);">
+            <div class="field-row">
+              <label class="field-label" for="syncUrlInput">Web App URL</label>
+              <input type="url" id="syncUrlInput" class="field-input" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(syncConfig.url)}" autocomplete="off" autocapitalize="none" spellcheck="false" />
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="syncKeyInput">Secret Key</label>
+              <div class="inline-input-row">
+                <input type="password" id="syncKeyInput" class="field-input" placeholder="Enter your script secret key" value="${esc(syncConfig.key)}" autocomplete="off" autocapitalize="none" spellcheck="false" />
+                <button type="button" class="btn btn-secondary" id="toggleSyncKeyVisBtn" style="border:1px solid var(--separator);">Show</button>
+              </div>
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="syncDeviceInput">Device Name</label>
+              <input type="text" id="syncDeviceInput" class="field-input" placeholder="e.g. Main iPhone" value="${esc(syncConfig.device)}" autocomplete="off" />
+            </div>
+            <p class="sync-status-line" id="syncLastSyncedText">${esc(lastSyncedText)}</p>
+            <p class="sync-error-line" id="syncErrorLine" ${syncConfig.lastError ? '' : 'hidden'}>${syncConfig.lastError ? esc(`Sync error: ${syncConfig.lastError}`) : ''}</p>
+            <div class="sheet-btn-stack" style="margin-top:10px;">
+              <button type="button" class="btn btn-primary btn-full" id="syncNowBtn">Sync now</button>
+              <button type="button" class="btn btn-secondary btn-full" id="restoreCloudBtn" style="border:1px solid var(--separator);">Restore from cloud</button>
+            </div>
+            <p class="settings-note" style="margin-top:10px;">
+              Sync stays off until enabled. Credentials are stored only on this phone and never included in backups.
+            </p>
+          </div>
+        </div>
+
         <p class="section-heading">Backup & data</p>
         <div class="sheet-group">
           <p class="settings-note" style="margin-bottom:8px;">
@@ -2891,11 +4138,36 @@
         <p class="section-heading">About</p>
         <div class="sheet-group">
           <p class="settings-note">
-            My Meals stores everything only on this device. Database includes ${BASE_FOODS.length} built-in foods (${state.customFoods.length} custom).
+            My Meals stores everything on this device${isSyncConfiguredAndEnabled() ? ' (with optional Google Sheet sync enabled)' : ''}. Database includes ${BASE_FOODS.length} built-in foods (${state.customFoods.length} custom).
           </p>
         </div>
       `;
 
+      // Body weight save
+      const weightInput = body.querySelector('#weightInput');
+      const weightErr = body.querySelector('#weightError');
+      const weightNote = body.querySelector('#weightLatestNote');
+      body.querySelector('#saveWeightBtn').addEventListener('click', () => {
+        const kg = parseDecimalInput(weightInput.value);
+        if (!Number.isFinite(kg) || kg <= 0 || kg > 500) {
+          weightErr.textContent = 'Enter a valid weight in kg (e.g. 65.5).';
+          weightErr.hidden = false;
+          weightInput.focus();
+          return;
+        }
+        weightErr.hidden = true;
+        saveWeightEntry(currentTodayKey, kg);
+        const latest = getLatestWeightEntry();
+        if (latest && weightNote) {
+          weightNote.textContent = `Latest: ${latest.kg.toFixed(1)} kg · ${formatShortDate(latest.date)}`;
+        }
+        weightInput.value = round1(kg).toFixed(1);
+        renderToday();
+        renderHistory();
+        showToast(`Saved ${round1(kg).toFixed(1)} kg for today`);
+      });
+
+      // Daily targets
       const toggle = body.querySelector('#toggleTargets');
       const wrap = body.querySelector('#targetsFieldsWrap');
       toggle.addEventListener('change', () => {
@@ -2903,6 +4175,7 @@
         wrap.hidden = !toggle.checked;
         saveState();
         renderToday();
+        renderHistory();
       });
 
       body.querySelector('#saveTargetsBtn').addEventListener('click', () => {
@@ -2922,7 +4195,94 @@
         state.settings.targets = { kcal, protein, carbs, fat, fiber };
         saveState();
         renderToday();
+        renderHistory();
         showToast('Daily targets saved');
+      });
+
+      // Cloud Sync controls
+      const syncToggle = body.querySelector('#toggleCloudSync');
+      const syncUrlInput = body.querySelector('#syncUrlInput');
+      const syncKeyInput = body.querySelector('#syncKeyInput');
+      const syncDeviceInput = body.querySelector('#syncDeviceInput');
+      const toggleKeyVisBtn = body.querySelector('#toggleSyncKeyVisBtn');
+
+      const readSyncInputs = () => {
+        syncConfig.url = syncUrlInput.value.trim();
+        syncConfig.key = syncKeyInput.value.trim();
+        syncConfig.device = syncDeviceInput.value.trim();
+      };
+
+      const onSyncFieldChange = () => {
+        readSyncInputs();
+        if (syncConfig.enabled && (!isValidSyncUrl(syncConfig.url) || !syncConfig.key || !syncConfig.device)) {
+          syncConfig.enabled = false;
+          syncToggle.checked = false;
+        }
+        saveSyncConfig();
+        updateSyncChip();
+      };
+
+      syncUrlInput.addEventListener('input', onSyncFieldChange);
+      syncKeyInput.addEventListener('input', onSyncFieldChange);
+      syncDeviceInput.addEventListener('input', onSyncFieldChange);
+
+      toggleKeyVisBtn.addEventListener('click', () => {
+        const isPwd = syncKeyInput.type === 'password';
+        syncKeyInput.type = isPwd ? 'text' : 'password';
+        toggleKeyVisBtn.textContent = isPwd ? 'Hide' : 'Show';
+      });
+
+      syncToggle.addEventListener('change', () => {
+        readSyncInputs();
+        if (syncToggle.checked) {
+          if (!syncConfig.url || !syncConfig.key || !syncConfig.device) {
+            syncToggle.checked = false;
+            syncConfig.enabled = false;
+            saveSyncConfig();
+            updateSyncChip();
+            showToast('Fill Web App URL, Secret Key, and Device Name first');
+            return;
+          }
+          if (!isValidSyncUrl(syncConfig.url)) {
+            syncToggle.checked = false;
+            syncConfig.enabled = false;
+            saveSyncConfig();
+            updateSyncChip();
+            showToast('Web App URL must be a valid https:// URL');
+            return;
+          }
+          syncConfig.enabled = true;
+          syncConfig.lastError = null;
+          saveSyncConfig();
+          updateSyncChip();
+          showToast('Cloud sync enabled');
+          triggerCloudSync({ reason: 'enable' });
+        } else {
+          syncConfig.enabled = false;
+          if (syncDebounceTimer) {
+            clearTimeout(syncDebounceTimer);
+            syncDebounceTimer = null;
+          }
+          saveSyncConfig();
+          updateSyncChip();
+          showToast('Cloud sync turned off');
+        }
+      });
+
+      body.querySelector('#syncNowBtn').addEventListener('click', () => {
+        readSyncInputs();
+        saveSyncConfig();
+        if (!syncConfig.enabled) {
+          showToast('Enable sync first to sync to Google Sheet');
+          return;
+        }
+        triggerCloudSync({ manual: true });
+      });
+
+      body.querySelector('#restoreCloudBtn').addEventListener('click', () => {
+        readSyncInputs();
+        saveSyncConfig();
+        restoreFromCloud();
       });
 
       const exportCsvSettingsBtn = body.querySelector('#exportCsvFromSettingsBtn');
@@ -2958,29 +4318,37 @@
   /* ==================== ONE-TAP CSV EXPORT FOR GOOGLE SHEETS ==================== */
   function buildDayCsvEntries() {
     const keys = Object.keys(state.days)
-      .filter((k) => {
-        const d = state.days[k];
-        return d && Array.isArray(d.meals) && d.meals.length > 0;
-      })
+      .filter((k) => hasAppDayData(state.days[k]))
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
     return keys.map((dateKey) => {
       const day = state.days[dateKey];
-      const totals = sumMealsMacros(day.meals);
-      const costInr = Math.round(sumMealsCost(day.meals));
-      const mealNames = day.meals
-        .map((m) => String(m.name || '').trim())
-        .filter(Boolean)
-        .join(', ');
+      const totals = calcAppDayTotals(day);
+      const costInr = Math.round(calcAppDayCost(day));
+      const weightVal = getWeightForDate(dateKey);
+      const type = getAppDayType(day);
+      const parts = [];
+      if (Array.isArray(day.meals) && day.meals.length > 0 && !(day.manual && day.manual.mode === 'replace')) {
+        const mealNames = day.meals
+          .map((m) => String(m.name || '').trim())
+          .filter(Boolean)
+          .join(', ');
+        if (mealNames) parts.push(mealNames);
+      }
+      if (day.manual) {
+        parts.push(day.manual.note ? `Manual: ${day.manual.note}` : 'Manual entry');
+      }
       return {
         date: dateKey,
+        weight: weightVal !== null ? round1(weightVal) : '',
+        type,
         kcal: Math.round(safeNum(totals.kcal)),
         protein: round1(totals.protein),
         carbs: round1(totals.carbs),
         fat: round1(totals.fat),
         fiber: round1(totals.fiber),
         costInr,
-        mealsSummary: mealNames
+        mealsSummary: parts.join(' · ')
       };
     });
   }
@@ -2999,9 +4367,9 @@
       showToast('No logged days to export yet');
       return;
     }
-    const header = ['Date', 'Calories (kcal)', 'Protein (g)', 'Carbs (g)', 'Fat (g)', 'Fiber (g)', 'Cost (INR)', 'Meals'];
+    const header = ['Date', 'Weight (kg)', 'Type', 'Calories (kcal)', 'Protein (g)', 'Carbs (g)', 'Fat (g)', 'Fiber (g)', 'Cost (INR)', 'Meals'];
     const rows = [header].concat(
-      entries.map((d) => [d.date, d.kcal, d.protein, d.carbs, d.fat, d.fiber, d.costInr, d.mealsSummary])
+      entries.map((d) => [d.date, d.weight, d.type, d.kcal, d.protein, d.carbs, d.fat, d.fiber, d.costInr, d.mealsSummary])
     );
     const csv = rows.map((r) => r.map(csvEscape).join(',')).join('\r\n');
     try {
@@ -3026,9 +4394,9 @@
     try {
       const exportDate = getLocalDateKey();
       state.settings.lastExportAt = formatShortDate(exportDate);
-      saveState();
+      saveState({ skipSync: true });
 
-      const payload = JSON.stringify(state, null, 2);
+      const payload = JSON.stringify(buildCleanStateSnapshot(), null, 2);
       const blob = new Blob([payload], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -3085,6 +4453,7 @@
       if (!ok) return;
 
       state = validated;
+      seedPastWeightsIntoState();
       saveState();
       closeSheet();
       renderAll();
@@ -3194,8 +4563,12 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // Settings
+    // Settings & sync status chip
     document.getElementById('openSettingsBtn').addEventListener('click', openSettingsSheet);
+    const syncChip = document.getElementById('syncStatusChip');
+    if (syncChip) {
+      syncChip.addEventListener('click', openSettingsSheet);
+    }
 
     // Quick actions on Today
     document.getElementById('addMealBtn').addEventListener('click', async () => {
@@ -3218,6 +4591,33 @@
 
     // Today meals delegation
     document.getElementById('todayMealsMount').addEventListener('click', async (e) => {
+      const editManualBtn = e.target.closest('[data-edit-manual-date]');
+      if (editManualBtn) {
+        openManualEntrySheet(editManualBtn.dataset.editManualDate);
+        return;
+      }
+
+      const deleteManualBtn = e.target.closest('[data-delete-manual-date]');
+      if (deleteManualBtn) {
+        const dKey = deleteManualBtn.dataset.deleteManualDate;
+        const day = state.days[dKey];
+        if (!day || !day.manual) return;
+        const ok = await openConfirmDialog({
+          title: 'Delete manual entry?',
+          message: "Remove today's manual macro entry?",
+          confirmLabel: 'Delete',
+          destructive: true
+        });
+        if (!ok) return;
+        delete day.manual;
+        pruneEmptyDay(dKey);
+        saveState();
+        renderToday();
+        renderHistory();
+        showToast('Manual entry deleted');
+        return;
+      }
+
       const emptyAction = e.target.closest('[data-today-empty]');
       if (emptyAction) {
         if (emptyAction.dataset.todayEmpty === 'add-meal') {
@@ -3239,7 +4639,7 @@
         const meal = getTodayMeals().find((m) => m.id === toggleBtn.dataset.toggleMeal);
         if (!meal) return;
         meal.expanded = !meal.expanded;
-        saveState();
+        saveState({ skipSync: true });
         renderToday();
         return;
       }
@@ -3375,12 +4775,30 @@
     });
 
     // History tab events
+    const openManualEntryBtn = document.getElementById('openManualEntryBtn');
+    if (openManualEntryBtn) {
+      openManualEntryBtn.addEventListener('click', () => openManualEntrySheet(currentTodayKey));
+    }
+
     const exportHistoryCsvBtn = document.getElementById('exportHistoryCsvBtn');
     if (exportHistoryCsvBtn) {
       exportHistoryCsvBtn.addEventListener('click', exportHistoryCsv);
     }
 
     document.getElementById('historyListMount').addEventListener('click', (e) => {
+      const modeBtn = e.target.closest('[data-overview-mode]');
+      if (modeBtn) {
+        overviewMode = modeBtn.dataset.overviewMode === 'monthly' ? 'monthly' : 'weekly';
+        overviewExpanded = false;
+        renderHistory();
+        return;
+      }
+      const moreBtn = e.target.closest('[data-overview-more]');
+      if (moreBtn) {
+        overviewExpanded = !overviewExpanded;
+        renderHistory();
+        return;
+      }
       const dayBtn = e.target.closest('[data-open-history-day]');
       if (!dayBtn) return;
       openHistoryDaySheet(dayBtn.dataset.openHistoryDay);
@@ -3415,11 +4833,22 @@
       if (file) handleImportFile(file);
     });
 
-    // Midnight rollover listeners
+    // Midnight rollover & background sync listeners
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') checkMidnightRollover();
+      if (document.visibilityState === 'visible') {
+        checkMidnightRollover();
+      } else if (document.visibilityState === 'hidden') {
+        flushPendingSyncOnBackground();
+      }
     });
     window.addEventListener('focus', checkMidnightRollover);
+    window.addEventListener('online', () => {
+      updateSyncChip();
+      if (isSyncConfiguredAndEnabled() && syncConfig.pending) {
+        triggerCloudSync({ reason: 'online' });
+      }
+    });
+    window.addEventListener('offline', updateSyncChip);
     setInterval(checkMidnightRollover, 30000);
 
     // PWA install prompt (Chromium / Android / Desktop)
@@ -3501,11 +4930,18 @@
   /* ==================== INIT ==================== */
   function init() {
     state = loadState();
+    initPastData();
+    seedPastWeightsIntoState();
+    syncConfig = loadSyncConfig();
     currentTodayKey = getLocalDateKey();
     preventAppZoom();
     bindEvents();
+    updateSyncChip();
     renderAll();
     registerServiceWorker();
+    if (isSyncConfiguredAndEnabled()) {
+      triggerCloudSync({ reason: 'open' });
+    }
   }
 
   if (document.readyState === 'loading') {
