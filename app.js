@@ -13,42 +13,8 @@
   const MAX_QUANTITY = 10000;
   const MAX_GRAMS = 25000;
 
-  // Read-only past Excel records (2026-11-09 intentionally omitted)
-  const PAST_EXCEL_SEED = Object.freeze([
-    { date: '2026-11-07', weight: 69.0, kcal: 1832, protein: 91, carbs: 263, fat: 51, fiber: 52 },
-    { date: '2026-11-08', weight: 69.0, kcal: 2055, protein: 103, carbs: 289, fat: 58, fiber: 51 },
-    { date: '2026-11-10', weight: 69.0, kcal: 2245, protein: 118, carbs: 266, fat: 82, fiber: 37 },
-    { date: '2026-11-11', weight: 68.2, kcal: 2373, protein: 101, carbs: 324, fat: 77, fiber: 33 },
-    { date: '2026-11-12', weight: 68.2, kcal: 2244, protein: 114, carbs: 334, fat: 56.2, fiber: 57 },
-    { date: '2026-11-13', weight: 68.2, kcal: 1729, protein: 106, carbs: 216, fat: 54, fiber: 37 },
-    { date: '2026-11-14', weight: 68.2, kcal: 2151, protein: 120, carbs: 257, fat: 77, fiber: 39 },
-    { date: '2026-11-15', weight: 68.2, kcal: 2556, protein: 92, carbs: 360, fat: 86, fiber: 36 },
-    { date: '2026-11-16', weight: 68.2, kcal: 1956, protein: 136, carbs: 233, fat: 52, fiber: 27 },
-    { date: '2026-11-17', weight: 68.2, kcal: 2065, protein: 114, carbs: 279, fat: 57, fiber: 48 },
-    { date: '2026-11-18', weight: 67.5, kcal: 2050, protein: 113, carbs: 207, fat: 90, fiber: 28 },
-    { date: '2026-11-19', weight: 67.5, kcal: 2026, protein: 124, carbs: 211, fat: 79, fiber: 36 },
-    { date: '2026-11-20', weight: 67.5, kcal: 1860, protein: 105, carbs: 224, fat: 68, fiber: 28 },
-    { date: '2026-11-21', weight: 67.5, kcal: 2115, protein: 121, carbs: 248, fat: 79, fiber: 34 },
-    { date: '2026-11-22', weight: 67.5, kcal: 2034, protein: 94, carbs: 241, fat: 80, fiber: 12 },
-    { date: '2026-11-23', weight: 67.5, kcal: 1973, protein: 117, carbs: 207, fat: 65, fiber: 25 },
-    { date: '2026-11-24', weight: 67.5, kcal: 2035, protein: 108, carbs: 284, fat: 57.4, fiber: 37.6 },
-    { date: '2026-11-25', weight: 66.9, kcal: 2000, protein: 108, carbs: 222, fat: 73, fiber: 16 },
-    { date: '2026-11-26', weight: 66.9, kcal: 1868, protein: 124, carbs: 231, fat: 57, fiber: 37 },
-    { date: '2026-11-27', weight: 66.9, kcal: 2056, protein: 111, carbs: 244, fat: 72.5, fiber: 26 },
-    { date: '2026-11-28', weight: 66.9, kcal: 2095, protein: 125, carbs: 279, fat: 61, fiber: 36 },
-    { date: '2026-11-29', weight: 66.9, kcal: 2618, protein: 140, carbs: 268, fat: 113, fiber: 20 },
-    { date: '2026-11-30', weight: 67.7, kcal: 2285, protein: 120, carbs: 289, fat: 79, fiber: 42 },
-    { date: '2026-12-01', weight: 67.7, kcal: 2075, protein: 92, carbs: 345, fat: 45, fiber: 38 },
-    { date: '2026-12-02', weight: 67.2, kcal: 2130, protein: 102, carbs: 292, fat: 52, fiber: 30 },
-    { date: '2026-12-03', weight: 67.2, kcal: 2048, protein: 101, carbs: 308, fat: 47, fiber: 54 },
-    { date: '2026-12-04', weight: 67.2, kcal: 2200, protein: 143, carbs: 259, fat: 76, fiber: 37 },
-    { date: '2026-12-05', weight: 67.2, kcal: 2035, protein: 129.4, carbs: 236.3, fat: 61.4, fiber: 35 },
-    { date: '2026-12-06', weight: 66.5, kcal: 2087, protein: 105, carbs: 286.8, fat: 58, fiber: 47.1 },
-    { date: '2026-12-07', weight: 66.5, kcal: 2020, protein: 109.3, carbs: 238.3, fat: 66.8, fiber: 34.2 },
-    { date: '2026-12-08', weight: 66.5, kcal: 1984, protein: 111, carbs: 227, fat: 69, fiber: 37 },
-    { date: '2026-12-09', weight: 66.5, kcal: 2012, protein: 153, carbs: 207, fat: 62, fiber: 35 },
-    { date: '2026-12-10', weight: 65.7, kcal: 2046, protein: 111, carbs: 241, fat: 70, fiber: 34 }
-  ]);
+  // Read-only past Excel records seed (cleared — synced to Google Sheet)
+  const PAST_EXCEL_SEED = Object.freeze([]);
 
   const BASE_CATEGORIES = Array.isArray(window.MY_MEALS_CATEGORIES)
     ? window.MY_MEALS_CATEGORIES.slice()
@@ -84,7 +50,7 @@
   let selectedSort = 'default';
   let searchQuery = '';
   let targetMealId = null; // When user taps "+ Add food" from a specific meal
-  let overviewMode = 'weekly'; // 'weekly' | 'monthly'
+  let overviewMode = 'weekly'; // 'weekly' | 'monthly' | 'all'
   let overviewExpanded = false;
   let deferredInstallPrompt = null;
   let activeSheetCleanup = null;
@@ -444,8 +410,8 @@
       storageAvailable = false;
       showStorageWarning();
     }
-    if (!opts.skipSync && isSyncConfiguredAndEnabled()) {
-      scheduleDebouncedSync();
+    if (!opts.skipSync && isSyncConfigured()) {
+      markSyncPending();
     }
   }
 
@@ -471,34 +437,71 @@
     };
   }
 
+  function normalizePastRows(rawRows) {
+    if (!Array.isArray(rawRows)) return [];
+    const out = [];
+    for (let i = 0; i < rawRows.length; i++) {
+      const item = rawRows[i];
+      let rec = null;
+      if (Array.isArray(item) && item.length >= 7) {
+        rec = sanitizePastRecord({
+          date: item[0],
+          weight: item[1],
+          kcal: item[2],
+          protein: item[3],
+          carbs: item[4],
+          fat: item[5],
+          fiber: item[6]
+        });
+      } else {
+        rec = sanitizePastRecord(item);
+      }
+      if (rec) out.push(rec);
+    }
+    out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    return out;
+  }
+
+  function applyPastRecords(rows, { persist = false } = {}) {
+    const clean = normalizePastRows(rows);
+    pastRecords = clean;
+    pastByDate = {};
+    for (let i = 0; i < pastRecords.length; i++) {
+      pastByDate[pastRecords[i].date] = pastRecords[i];
+    }
+    if (persist && storageAvailable) {
+      try {
+        if (clean.length > 0) {
+          window.localStorage.setItem(PAST_STORAGE_KEY, JSON.stringify(clean));
+        } else {
+          window.localStorage.removeItem(PAST_STORAGE_KEY);
+        }
+      } catch (_) {
+        // Ignore storage write failure
+      }
+    }
+  }
+
   function initPastData() {
-    let rows = null;
+    let rows = [];
     if (storageAvailable) {
       try {
         const raw = window.localStorage.getItem(PAST_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            rows = parsed.map(sanitizePastRecord).filter(Boolean);
-          }
-        }
-        if (!rows || rows.length === 0) {
+          rows = normalizePastRows(parsed);
+        } else if (PAST_EXCEL_SEED.length > 0) {
           rows = PAST_EXCEL_SEED.map((r) => ({ ...r }));
           window.localStorage.setItem(PAST_STORAGE_KEY, JSON.stringify(rows));
         }
       } catch (_) {
         rows = PAST_EXCEL_SEED.map((r) => ({ ...r }));
       }
-    } else {
+    } else if (PAST_EXCEL_SEED.length > 0) {
       rows = PAST_EXCEL_SEED.map((r) => ({ ...r }));
     }
 
-    rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-    pastRecords = rows;
-    pastByDate = {};
-    for (let i = 0; i < pastRecords.length; i++) {
-      pastByDate[pastRecords[i].date] = pastRecords[i];
-    }
+    applyPastRecords(rows, { persist: false });
   }
 
   /* ==================== WEIGHT LOG HELPERS ==================== */
@@ -737,9 +740,7 @@
       const url = typeof parsed.url === 'string' ? parsed.url.trim() : '';
       const key = typeof parsed.key === 'string' ? parsed.key.trim() : '';
       const device = typeof parsed.device === 'string' ? parsed.device.trim() : '';
-      const canEnable = Boolean(parsed.enabled) && isValidSyncUrl(url) && Boolean(key) && Boolean(device);
       return {
-        enabled: canEnable,
         url,
         key,
         device,
@@ -762,9 +763,12 @@
     }
   }
 
-  function isSyncConfiguredAndEnabled() {
+  function hasSyncUrlAndKey() {
+    return Boolean(syncConfig.url) && Boolean(syncConfig.key);
+  }
+
+  function isSyncConfigured() {
     return (
-      Boolean(syncConfig.enabled) &&
       isValidSyncUrl(syncConfig.url) &&
       Boolean(syncConfig.key) &&
       Boolean(syncConfig.device)
@@ -789,7 +793,7 @@
     const chip = document.getElementById('syncStatusChip');
     if (chip) {
       chip.className = 'sync-status-chip';
-      if (!isSyncConfiguredAndEnabled()) {
+      if (!isSyncConfigured()) {
         chip.textContent = 'Sync off';
         chip.classList.add('is-off');
       } else if (isSyncing) {
@@ -801,9 +805,12 @@
       } else if (syncConfig.lastError) {
         chip.textContent = 'Offline';
         chip.classList.add('is-error');
-      } else {
+      } else if (syncConfig.lastSyncedAt && !syncConfig.pending) {
         chip.textContent = 'Synced ✓';
         chip.classList.add('is-synced');
+      } else {
+        chip.textContent = 'Sync ready';
+        chip.classList.add('is-off');
       }
     }
 
@@ -835,6 +842,7 @@
       labelOverrides: state.labelOverrides,
       priceOverrides: state.priceOverrides,
       weightLog: Array.isArray(state.weightLog) ? state.weightLog : [],
+      pastRecords: Array.isArray(pastRecords) ? pastRecords : [],
       settings: state.settings
     };
   }
@@ -891,30 +899,58 @@
     return json || {};
   }
 
-  function scheduleDebouncedSync() {
-    if (!isSyncConfiguredAndEnabled()) return;
-    syncConfig.pending = true;
-    saveSyncConfig();
-    if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
-    syncDebounceTimer = setTimeout(() => {
-      syncDebounceTimer = null;
-      triggerCloudSync({ reason: 'change' });
-    }, 3000);
+  function hasAnyLocalUserData() {
+    const daysObj = state && state.days ? state.days : {};
+    const dayKeys = Object.keys(daysObj);
+    for (let i = 0; i < dayKeys.length; i++) {
+      if (hasAppDayData(daysObj[dayKeys[i]])) return true;
+    }
+    if (Array.isArray(state.favorites) && state.favorites.length > 0) return true;
+    if (Array.isArray(state.customFoods) && state.customFoods.length > 0) return true;
+    if (state.labelOverrides && Object.keys(state.labelOverrides).length > 0) return true;
+    if (state.priceOverrides && Object.keys(state.priceOverrides).length > 0) return true;
+    if (Array.isArray(state.weightLog) && state.weightLog.length > 0) return true;
+    if (Array.isArray(pastRecords) && pastRecords.length > 0) return true;
+    return false;
   }
 
-  async function triggerCloudSync({ manual = false, keepalive = false } = {}) {
-    if (!isSyncConfiguredAndEnabled()) {
-      updateSyncChip();
+  function markSyncPending() {
+    if (!isSyncConfigured()) return;
+    syncConfig.pending = true;
+    saveSyncConfig();
+    updateSyncChip();
+  }
+
+  async function triggerCloudSync() {
+    if (!syncConfig.url || !syncConfig.key) {
+      showToast('Enter Web App URL and Secret Key first');
+      return false;
+    }
+    if (!isValidSyncUrl(syncConfig.url)) {
+      showToast('Web App URL must be a valid https:// URL');
+      return false;
+    }
+    if (!syncConfig.device) {
+      showToast('Enter a Device Name first');
+      return false;
+    }
+    if (!hasAnyLocalUserData()) {
+      showToast('No local data yet — tap "Restore from cloud" to load your backup');
       return false;
     }
     if (navigator.onLine === false) {
-      syncConfig.pending = true;
-      saveSyncConfig();
+      showToast('You are offline');
       updateSyncChip();
-      if (manual) showToast('Offline — will sync when back online');
       return false;
     }
     if (isSyncing) return false;
+
+    const ok = await openConfirmDialog({
+      title: 'Sync to Google Sheet?',
+      message: `Upload this device's current data to your Google Sheet under "${syncConfig.device}"? This will replace the saved cloud backup for this device.`,
+      confirmLabel: 'Sync now'
+    });
+    if (!ok) return false;
 
     isSyncing = true;
     updateSyncChip();
@@ -927,10 +963,10 @@
         rows: buildSyncSaveRows(),
         state: buildCleanStateSnapshot()
       };
-      await postToSheet(savePayload, { keepalive });
+      await postToSheet(savePayload);
 
-      // Seed past Excel history once on first successful sync
-      if (!syncConfig.seededHistory && pastRecords.length > 0 && !keepalive) {
+      // Seed past Excel history once on first successful sync if present locally
+      if (!syncConfig.seededHistory && pastRecords.length > 0) {
         const seedRows = pastRecords.map((r) => [
           r.date,
           r.weight !== null ? r.weight : '',
@@ -952,30 +988,17 @@
       syncConfig.lastError = null;
       syncConfig.pending = false;
       saveSyncConfig();
-      if (manual) showToast('Synced to Google Sheet');
+      showToast('Synced to Google Sheet');
       return true;
     } catch (err) {
       syncConfig.lastError = (err && err.message) ? String(err.message) : 'Sync failed';
       syncConfig.pending = true;
       saveSyncConfig();
-      if (manual) showToast(`Sync failed: ${syncConfig.lastError}`);
+      showToast(`Sync failed: ${syncConfig.lastError}`);
       return false;
     } finally {
       isSyncing = false;
       updateSyncChip();
-    }
-  }
-
-  function flushPendingSyncOnBackground() {
-    if (!isSyncConfiguredAndEnabled()) return;
-    if (syncDebounceTimer) {
-      clearTimeout(syncDebounceTimer);
-      syncDebounceTimer = null;
-      syncConfig.pending = true;
-      saveSyncConfig();
-    }
-    if (syncConfig.pending && navigator.onLine !== false) {
-      triggerCloudSync({ keepalive: true });
     }
   }
 
@@ -1008,11 +1031,31 @@
       if (!res || !res.state) {
         throw new Error(`No cloud backup found for "${syncConfig.device}"`);
       }
-      const validated = sanitizeImportedState(res.state);
+      let rawCloudState = res.state;
+      if (typeof rawCloudState === 'string') {
+        try {
+          rawCloudState = JSON.parse(rawCloudState);
+        } catch (_) {
+          rawCloudState = null;
+        }
+      }
+      const validated = sanitizeImportedState(rawCloudState);
       if (!validated) {
         throw new Error('Cloud data format is invalid');
       }
       state = validated;
+      const cloudPast = Array.isArray(res.history) && res.history.length > 0
+        ? res.history
+        : Array.isArray(res.past) && res.past.length > 0
+          ? res.past
+          : Array.isArray(res.historyRows) && res.historyRows.length > 0
+            ? res.historyRows
+            : rawCloudState && Array.isArray(rawCloudState.pastRecords) && rawCloudState.pastRecords.length > 0
+              ? rawCloudState.pastRecords
+              : null;
+      if (cloudPast) {
+        applyPastRecords(cloudPast, { persist: true });
+      }
       seedPastWeightsIntoState();
       saveState({ skipSync: true });
       syncConfig.lastSyncedAt = formatSyncTimestamp(new Date());
@@ -2290,9 +2333,71 @@
     }
   }
 
+  function formatCompactDateLabel(dateKey) {
+    const d = parseLocalDateKey(dateKey);
+    try {
+      return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(d);
+    } catch (_) {
+      return dateKey;
+    }
+  }
+
+  function summarizeOverviewGroup(periodKey, label, rawList) {
+    const list = rawList.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+    const n = list.length;
+    let kcalSum = 0;
+    let pSum = 0;
+    let cSum = 0;
+    let fSum = 0;
+    let fibSum = 0;
+    const weights = [];
+
+    for (let i = 0; i < n; i++) {
+      const t = list[i].totals;
+      kcalSum += safeNum(t.kcal);
+      pSum += safeNum(t.protein);
+      cSum += safeNum(t.carbs);
+      fSum += safeNum(t.fat);
+      fibSum += safeNum(t.fiber);
+      if (list[i].weight !== null && Number.isFinite(list[i].weight)) {
+        weights.push(list[i].weight);
+      }
+    }
+
+    const avgWeight = weights.length > 0
+      ? round1(weights.reduce((acc, w) => acc + w, 0) / weights.length)
+      : null;
+    const weightChange = weights.length >= 2
+      ? round1(weights[weights.length - 1] - weights[0])
+      : null;
+
+    return {
+      key: periodKey,
+      label,
+      daysLogged: n,
+      avgWeight,
+      weightChange,
+      avgKcal: kcalSum / n,
+      avgProtein: pSum / n,
+      avgCarbs: cSum / n,
+      avgFat: fSum / n,
+      avgFiber: fibSum / n
+    };
+  }
+
   function computeOverviewPeriods(mode) {
     const allDays = getAllMergedLoggedDays(true); // include today if logged
     if (allDays.length === 0) return [];
+
+    if (mode === 'all') {
+      const sorted = allDays.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+      const first = sorted[0].date;
+      const last = sorted[sorted.length - 1].date;
+      const rangeLabel = first === last
+        ? `All time · ${formatCompactDateLabel(first)}`
+        : `All time · ${formatCompactDateLabel(first)} – ${formatCompactDateLabel(last)}`;
+      return [summarizeOverviewGroup('all', rangeLabel, sorted)];
+    }
 
     const groups = {};
     for (let i = 0; i < allDays.length; i++) {
@@ -2304,48 +2409,13 @@
 
     return Object.keys(groups)
       .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0)) // newest first
-      .map((periodKey) => {
-        const list = groups[periodKey].slice().sort((a, b) => (a.date < b.date ? -1 : 1));
-        const n = list.length;
-        let kcalSum = 0;
-        let pSum = 0;
-        let cSum = 0;
-        let fSum = 0;
-        let fibSum = 0;
-        const weights = [];
-
-        for (let i = 0; i < n; i++) {
-          const t = list[i].totals;
-          kcalSum += safeNum(t.kcal);
-          pSum += safeNum(t.protein);
-          cSum += safeNum(t.carbs);
-          fSum += safeNum(t.fat);
-          fibSum += safeNum(t.fiber);
-          if (list[i].weight !== null && Number.isFinite(list[i].weight)) {
-            weights.push(list[i].weight);
-          }
-        }
-
-        const avgWeight = weights.length > 0
-          ? round1(weights.reduce((acc, w) => acc + w, 0) / weights.length)
-          : null;
-        const weightChange = weights.length >= 2
-          ? round1(weights[weights.length - 1] - weights[0])
-          : null;
-
-        return {
-          key: periodKey,
-          label: mode === 'monthly' ? formatMonthLabel(periodKey) : formatWeekRangeLabel(periodKey),
-          daysLogged: n,
-          avgWeight,
-          weightChange,
-          avgKcal: kcalSum / n,
-          avgProtein: pSum / n,
-          avgCarbs: cSum / n,
-          avgFat: fSum / n,
-          avgFiber: fibSum / n
-        };
-      });
+      .map((periodKey) =>
+        summarizeOverviewGroup(
+          periodKey,
+          mode === 'monthly' ? formatMonthLabel(periodKey) : formatWeekRangeLabel(periodKey),
+          groups[periodKey]
+        )
+      );
   }
 
   function renderOverviewHtml() {
@@ -2354,7 +2424,8 @@
 
     const showTargets = Boolean(state.settings.targetsEnabled);
     const targets = state.settings.targets || {};
-    const visible = overviewExpanded ? periods : periods.slice(0, 4);
+    const defaultLimit = 1;
+    const visible = overviewExpanded ? periods : periods.slice(0, defaultLimit);
 
     const fmtDiff = (avg, target, unit) => {
       if (!showTargets || !(safeNum(target) > 0)) return '';
@@ -2420,20 +2491,24 @@
       })
       .join('');
 
-    const moreBtnHtml =
-      periods.length > 4
-        ? `<button type="button" class="overview-more-btn" data-overview-more="1">${
-            overviewExpanded ? 'Show recent' : `Show all ${periods.length} ${overviewMode === 'monthly' ? 'months' : 'weeks'}`
-          }</button>`
-        : '';
+    let moreBtnHtml = '';
+    if (periods.length > defaultLimit) {
+      const remaining = periods.length - defaultLimit;
+      const unitWord = overviewMode === 'monthly' ? 'months' : 'weeks';
+      const btnLabel = overviewExpanded
+        ? 'Show less'
+        : `Show more ${unitWord} (${remaining} more)`;
+      moreBtnHtml = `<button type="button" class="overview-more-btn" data-overview-more="1">${esc(btnLabel)}</button>`;
+    }
 
     return `
       <div class="card overview-card">
         <div class="overview-header">
-          <h2 class="overview-title">Overview</h2>
+          <h2 class="overview-title">Averages</h2>
           <div class="overview-toggle" role="tablist" aria-label="Overview period">
             <button type="button" class="overview-toggle-btn ${overviewMode === 'weekly' ? 'active' : ''}" data-overview-mode="weekly" role="tab" aria-selected="${overviewMode === 'weekly' ? 'true' : 'false'}">Weekly</button>
             <button type="button" class="overview-toggle-btn ${overviewMode === 'monthly' ? 'active' : ''}" data-overview-mode="monthly" role="tab" aria-selected="${overviewMode === 'monthly' ? 'true' : 'false'}">Monthly</button>
+            <button type="button" class="overview-toggle-btn ${overviewMode === 'all' ? 'active' : ''}" data-overview-mode="all" role="tab" aria-selected="${overviewMode === 'all' ? 'true' : 'false'}">All time</button>
           </div>
         </div>
         <div class="overview-list">${periodsHtml}</div>
@@ -2465,7 +2540,8 @@
 
     mount.innerHTML = `
       ${overviewHtml}
-      <div class="card">
+      <div class="history-section-label">Daily history</div>
+      <div class="card history-daily-card">
         <ul class="food-list">
           ${historyDays
             .map((rec) => {
@@ -3988,7 +4064,8 @@
     );
   }
 
-  function openSettingsSheet() {
+  function openSettingsSheet(opts = {}) {
+    const focusSync = Boolean(opts && opts.focusSync);
     openSheet('Settings', (body) => {
       const s = state.settings;
       const t = s.targets;
@@ -4080,41 +4157,32 @@
           </div>
         </div>
 
-        <p class="section-heading">Cloud Sync (Google Sheet)</p>
-        <div class="sheet-group-flush">
-          <div class="settings-row">
-            <label class="settings-row-label" for="toggleCloudSync">Enable sync</label>
-            <label class="ios-switch">
-              <input type="checkbox" id="toggleCloudSync" ${syncConfig.enabled ? 'checked' : ''} />
-              <span class="ios-switch-track"></span>
-            </label>
+        <p class="section-heading" id="cloudSyncSection">Cloud Sync (Google Sheet)</p>
+        <div class="sheet-group">
+          <div class="field-row">
+            <label class="field-label" for="syncUrlInput">Web App URL</label>
+            <input type="url" id="syncUrlInput" class="field-input" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(syncConfig.url)}" autocomplete="off" autocapitalize="none" spellcheck="false" />
           </div>
-          <div style="padding:14px 16px;border-top:1px solid var(--separator);">
-            <div class="field-row">
-              <label class="field-label" for="syncUrlInput">Web App URL</label>
-              <input type="url" id="syncUrlInput" class="field-input" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(syncConfig.url)}" autocomplete="off" autocapitalize="none" spellcheck="false" />
+          <div class="field-row">
+            <label class="field-label" for="syncKeyInput">Secret Key</label>
+            <div class="inline-input-row">
+              <input type="password" id="syncKeyInput" class="field-input" placeholder="Enter your script secret key" value="${esc(syncConfig.key)}" autocomplete="off" autocapitalize="none" spellcheck="false" />
+              <button type="button" class="btn btn-secondary" id="toggleSyncKeyVisBtn" style="border:1px solid var(--separator);">Show</button>
             </div>
-            <div class="field-row">
-              <label class="field-label" for="syncKeyInput">Secret Key</label>
-              <div class="inline-input-row">
-                <input type="password" id="syncKeyInput" class="field-input" placeholder="Enter your script secret key" value="${esc(syncConfig.key)}" autocomplete="off" autocapitalize="none" spellcheck="false" />
-                <button type="button" class="btn btn-secondary" id="toggleSyncKeyVisBtn" style="border:1px solid var(--separator);">Show</button>
-              </div>
-            </div>
-            <div class="field-row">
-              <label class="field-label" for="syncDeviceInput">Device Name</label>
-              <input type="text" id="syncDeviceInput" class="field-input" placeholder="e.g. Main iPhone" value="${esc(syncConfig.device)}" autocomplete="off" />
-            </div>
-            <p class="sync-status-line" id="syncLastSyncedText">${esc(lastSyncedText)}</p>
-            <p class="sync-error-line" id="syncErrorLine" ${syncConfig.lastError ? '' : 'hidden'}>${syncConfig.lastError ? esc(`Sync error: ${syncConfig.lastError}`) : ''}</p>
-            <div class="sheet-btn-stack" style="margin-top:10px;">
-              <button type="button" class="btn btn-primary btn-full" id="syncNowBtn">Sync now</button>
-              <button type="button" class="btn btn-secondary btn-full" id="restoreCloudBtn" style="border:1px solid var(--separator);">Restore from cloud</button>
-            </div>
-            <p class="settings-note" style="margin-top:10px;">
-              Sync stays off until enabled. Credentials are stored only on this phone and never included in backups.
-            </p>
           </div>
+          <div class="field-row">
+            <label class="field-label" for="syncDeviceInput">Device Name</label>
+            <input type="text" id="syncDeviceInput" class="field-input" placeholder="e.g. Main iPhone" value="${esc(syncConfig.device)}" autocomplete="off" />
+          </div>
+          <p class="sync-status-line" id="syncLastSyncedText">${esc(lastSyncedText)}</p>
+          <p class="sync-error-line" id="syncErrorLine" ${syncConfig.lastError ? '' : 'hidden'}>${syncConfig.lastError ? esc(`Sync error: ${syncConfig.lastError}`) : ''}</p>
+          <div id="syncActionsWrap" class="sheet-btn-stack" style="margin-top:10px;" ${hasSyncUrlAndKey() ? '' : 'hidden'}>
+            <button type="button" class="btn btn-primary btn-full" id="syncNowBtn">Sync now</button>
+            <button type="button" class="btn btn-secondary btn-full" id="restoreCloudBtn" style="border:1px solid var(--separator);">Restore from cloud</button>
+          </div>
+          <p class="settings-note" style="margin-top:10px;">
+            Enter Web App URL and Secret Key to show Sync now and Restore options. Both ask for confirmation first — nothing is uploaded or restored automatically.
+          </p>
         </div>
 
         <p class="section-heading">Backup & data</p>
@@ -4130,6 +4198,7 @@
             <button type="button" class="btn btn-primary btn-full" id="exportCsvFromSettingsBtn">Export for Google Sheets (CSV)</button>
             <button type="button" class="btn btn-tinted btn-full" id="exportDataBtn">Export backup (JSON)</button>
             <button type="button" class="btn btn-secondary btn-full" id="importDataBtn" style="border:1px solid var(--separator);">Import backup (JSON)</button>
+            <button type="button" class="btn btn-danger btn-full" id="clearHistoryBtn">Clear history</button>
           </div>
         </div>
 
@@ -4138,7 +4207,7 @@
         <p class="section-heading">About</p>
         <div class="sheet-group">
           <p class="settings-note">
-            My Meals stores everything on this device${isSyncConfiguredAndEnabled() ? ' (with optional Google Sheet sync enabled)' : ''}. Database includes ${BASE_FOODS.length} built-in foods (${state.customFoods.length} custom).
+            My Meals stores everything on this device${isSyncConfigured() ? ' (manual Google Sheet sync configured)' : ''}. Database includes ${BASE_FOODS.length} built-in foods (${state.customFoods.length} custom).
           </p>
         </div>
       `;
@@ -4199,12 +4268,12 @@
         showToast('Daily targets saved');
       });
 
-      // Cloud Sync controls
-      const syncToggle = body.querySelector('#toggleCloudSync');
+      // Cloud Sync controls (manual, confirmation-gated)
       const syncUrlInput = body.querySelector('#syncUrlInput');
       const syncKeyInput = body.querySelector('#syncKeyInput');
       const syncDeviceInput = body.querySelector('#syncDeviceInput');
       const toggleKeyVisBtn = body.querySelector('#toggleSyncKeyVisBtn');
+      const syncActionsWrap = body.querySelector('#syncActionsWrap');
 
       const readSyncInputs = () => {
         syncConfig.url = syncUrlInput.value.trim();
@@ -4214,9 +4283,8 @@
 
       const onSyncFieldChange = () => {
         readSyncInputs();
-        if (syncConfig.enabled && (!isValidSyncUrl(syncConfig.url) || !syncConfig.key || !syncConfig.device)) {
-          syncConfig.enabled = false;
-          syncToggle.checked = false;
+        if (syncActionsWrap) {
+          syncActionsWrap.hidden = !hasSyncUrlAndKey();
         }
         saveSyncConfig();
         updateSyncChip();
@@ -4232,51 +4300,10 @@
         toggleKeyVisBtn.textContent = isPwd ? 'Hide' : 'Show';
       });
 
-      syncToggle.addEventListener('change', () => {
-        readSyncInputs();
-        if (syncToggle.checked) {
-          if (!syncConfig.url || !syncConfig.key || !syncConfig.device) {
-            syncToggle.checked = false;
-            syncConfig.enabled = false;
-            saveSyncConfig();
-            updateSyncChip();
-            showToast('Fill Web App URL, Secret Key, and Device Name first');
-            return;
-          }
-          if (!isValidSyncUrl(syncConfig.url)) {
-            syncToggle.checked = false;
-            syncConfig.enabled = false;
-            saveSyncConfig();
-            updateSyncChip();
-            showToast('Web App URL must be a valid https:// URL');
-            return;
-          }
-          syncConfig.enabled = true;
-          syncConfig.lastError = null;
-          saveSyncConfig();
-          updateSyncChip();
-          showToast('Cloud sync enabled');
-          triggerCloudSync({ reason: 'enable' });
-        } else {
-          syncConfig.enabled = false;
-          if (syncDebounceTimer) {
-            clearTimeout(syncDebounceTimer);
-            syncDebounceTimer = null;
-          }
-          saveSyncConfig();
-          updateSyncChip();
-          showToast('Cloud sync turned off');
-        }
-      });
-
       body.querySelector('#syncNowBtn').addEventListener('click', () => {
         readSyncInputs();
         saveSyncConfig();
-        if (!syncConfig.enabled) {
-          showToast('Enable sync first to sync to Google Sheet');
-          return;
-        }
-        triggerCloudSync({ manual: true });
+        triggerCloudSync();
       });
 
       body.querySelector('#restoreCloudBtn').addEventListener('click', () => {
@@ -4284,6 +4311,22 @@
         saveSyncConfig();
         restoreFromCloud();
       });
+
+      if (focusSync) {
+        requestAnimationFrame(() => {
+          const sec = body.querySelector('#cloudSyncSection');
+          if (sec && typeof sec.scrollIntoView === 'function') {
+            sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+          if (!isValidSyncUrl(syncConfig.url)) {
+            syncUrlInput.focus();
+          } else if (!syncConfig.key) {
+            syncKeyInput.focus();
+          } else if (!syncConfig.device) {
+            syncDeviceInput.focus();
+          }
+        });
+      }
 
       const exportCsvSettingsBtn = body.querySelector('#exportCsvFromSettingsBtn');
       if (exportCsvSettingsBtn) {
@@ -4298,6 +4341,47 @@
           input.click();
         }
       });
+
+      const clearHistoryBtn = body.querySelector('#clearHistoryBtn');
+      if (clearHistoryBtn) {
+        clearHistoryBtn.addEventListener('click', async () => {
+          const pastDayKeys = Object.keys(state.days).filter((k) => k !== currentTodayKey);
+          if (pastRecords.length === 0 && pastDayKeys.length === 0) {
+            showToast('History is already empty');
+            return;
+          }
+
+          const firstOk = await openConfirmDialog({
+            title: 'Clear saved history?',
+            message:
+              'This removes all saved past days and Excel history from local storage on this device. Today\'s meals, favourites, custom foods, and cloud sync settings will not be deleted.',
+            confirmLabel: 'Continue',
+            destructive: true
+          });
+          if (!firstOk) return;
+
+          const secondOk = await openConfirmDialog({
+            title: 'Confirm clear history',
+            message:
+              'Are you sure? This permanently clears local history on this phone (your Google Sheet backup will not be touched).',
+            confirmLabel: 'Yes, clear history',
+            destructive: true
+          });
+          if (!secondOk) return;
+
+          applyPastRecords([], { persist: true });
+          for (let i = 0; i < pastDayKeys.length; i++) {
+            delete state.days[pastDayKeys[i]];
+          }
+          // Skip cloud sync so clearing local history never overwrites your Google Sheet backup
+          saveState({ skipSync: true });
+          overviewExpanded = false;
+          closeSheet();
+          renderToday();
+          renderHistory();
+          showToast('Local history cleared');
+        });
+      }
 
       const installBtn = body.querySelector('#pwaInstallBtn');
       if (installBtn && deferredInstallPrompt) {
@@ -4453,6 +4537,9 @@
       if (!ok) return;
 
       state = validated;
+      if (parsed && Array.isArray(parsed.pastRecords) && parsed.pastRecords.length > 0) {
+        applyPastRecords(parsed.pastRecords, { persist: true });
+      }
       seedPastWeightsIntoState();
       saveState();
       closeSheet();
@@ -4564,10 +4651,23 @@
     });
 
     // Settings & sync status chip
-    document.getElementById('openSettingsBtn').addEventListener('click', openSettingsSheet);
+    document.getElementById('openSettingsBtn').addEventListener('click', () => openSettingsSheet());
     const syncChip = document.getElementById('syncStatusChip');
     if (syncChip) {
-      syncChip.addEventListener('click', openSettingsSheet);
+      syncChip.addEventListener('click', () => {
+        if (!isSyncConfigured()) {
+          openSettingsSheet({ focusSync: true });
+          showToast(
+            !hasSyncUrlAndKey()
+              ? 'Enter Web App URL and Secret Key to sync'
+              : !isValidSyncUrl(syncConfig.url)
+                ? 'Enter a valid https:// Web App URL'
+                : 'Enter a Device Name to sync'
+          );
+          return;
+        }
+        triggerCloudSync();
+      });
     }
 
     // Quick actions on Today
@@ -4788,7 +4888,8 @@
     document.getElementById('historyListMount').addEventListener('click', (e) => {
       const modeBtn = e.target.closest('[data-overview-mode]');
       if (modeBtn) {
-        overviewMode = modeBtn.dataset.overviewMode === 'monthly' ? 'monthly' : 'weekly';
+        const nextMode = modeBtn.dataset.overviewMode;
+        overviewMode = nextMode === 'monthly' || nextMode === 'all' ? nextMode : 'weekly';
         overviewExpanded = false;
         renderHistory();
         return;
@@ -4833,21 +4934,14 @@
       if (file) handleImportFile(file);
     });
 
-    // Midnight rollover & background sync listeners
+    // Midnight rollover & network status listeners
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         checkMidnightRollover();
-      } else if (document.visibilityState === 'hidden') {
-        flushPendingSyncOnBackground();
       }
     });
     window.addEventListener('focus', checkMidnightRollover);
-    window.addEventListener('online', () => {
-      updateSyncChip();
-      if (isSyncConfiguredAndEnabled() && syncConfig.pending) {
-        triggerCloudSync({ reason: 'online' });
-      }
-    });
+    window.addEventListener('online', updateSyncChip);
     window.addEventListener('offline', updateSyncChip);
     setInterval(checkMidnightRollover, 30000);
 
@@ -4957,9 +5051,6 @@
     updateSyncChip();
     renderAll();
     registerServiceWorker();
-    if (isSyncConfiguredAndEnabled()) {
-      triggerCloudSync({ reason: 'open' });
-    }
   }
 
   if (document.readyState === 'loading') {

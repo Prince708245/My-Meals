@@ -1,6 +1,6 @@
 /* My Meals Service Worker — Network-first for app code, offline cache fallback for GitHub Pages */
 /* Bump CACHE_VERSION whenever you update any app file (HTML, CSS, JS, foods, or icons). */
-const CACHE_VERSION = 'my-meals-v18';
+const CACHE_VERSION = 'my-meals-v24';
 
 const APP_ASSETS = [
   './',

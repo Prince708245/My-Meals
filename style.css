@@ -23,6 +23,10 @@
   --accent: #0d9488;
   --accent-press: #0f766e;
   --accent-soft: rgba(13, 148, 136, 0.12);
+  --overview-bg: #ecf7f6;
+  --overview-border: rgba(13, 148, 136, 0.24);
+  --overview-period-bg: #ffffff;
+  --overview-toggle-bg: rgba(13, 148, 136, 0.13);
   --danger: #ff3b30;
   --danger-soft: rgba(255, 59, 48, 0.12);
 
@@ -61,6 +65,10 @@
     --accent: #14b8a6;
     --accent-press: #0d9488;
     --accent-soft: rgba(20, 184, 166, 0.18);
+    --overview-bg: #122423;
+    --overview-border: rgba(20, 184, 166, 0.3);
+    --overview-period-bg: rgba(255, 255, 255, 0.05);
+    --overview-toggle-bg: rgba(20, 184, 166, 0.18);
     --danger: #ff453a;
     --danger-soft: rgba(255, 69, 58, 0.18);
 
@@ -1840,47 +1848,52 @@ button {
 /* ==================== OVERVIEW CARD (WEEKLY / MONTHLY) ==================== */
 .overview-card {
   padding: 16px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
+  background: var(--overview-bg);
+  border: 1px solid var(--overview-border);
 }
 
 .overview-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 12px;
 }
 
 .overview-title {
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
-  color: var(--text-primary);
+  color: var(--accent);
+  letter-spacing: -0.01em;
 }
 
 .overview-toggle {
   display: inline-grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
+  grid-template-columns: repeat(3, auto);
+  gap: 2px;
   padding: 2px;
   border-radius: 9px;
-  background: var(--fill);
+  background: var(--overview-toggle-bg);
 }
 
 .overview-toggle-btn {
-  min-height: 32px;
-  padding: 4px 12px;
+  min-height: 30px;
+  padding: 4px 10px;
   border: 0;
   border-radius: 7px;
   background: transparent;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .overview-toggle-btn.active {
   background: var(--surface);
-  color: var(--text-primary);
+  color: var(--accent);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
@@ -1893,7 +1906,8 @@ button {
 .overview-period {
   padding: 12px;
   border-radius: 12px;
-  background: var(--surface-muted);
+  background: var(--overview-period-bg);
+  border: 1px solid var(--overview-border);
 }
 
 .overview-period-head {
@@ -2001,10 +2015,23 @@ button {
   min-height: 38px;
   border: 0;
   border-radius: 10px;
-  background: var(--fill);
+  background: var(--overview-toggle-bg);
   color: var(--accent);
   font-size: 13px;
   font-weight: 600;
+}
+
+.history-section-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  margin: 4px 4px 8px;
+}
+
+.history-daily-card {
+  border: 1px solid var(--separator);
 }
 
 /* ==================== SETTINGS INLINE WEIGHT & SYNC ==================== */
