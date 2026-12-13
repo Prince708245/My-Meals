@@ -4864,11 +4864,29 @@
   /* ==================== SERVICE WORKER ==================== */
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloadedForSw = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloadedForSw) {
+        reloadedForSw = true;
+        window.location.reload();
+      }
+    });
     window.addEventListener('load', () => {
       try {
-        navigator.serviceWorker.register('./sw.js').catch(() => {
-          // Safe fallback when previewed in restricted sandbox or file://
-        });
+        navigator.serviceWorker
+          .register('./sw.js', { updateViaCache: 'none' })
+          .then((reg) => {
+            reg.update().catch(() => {});
+            document.addEventListener('visibilitychange', () => {
+              if (document.visibilityState === 'visible') {
+                reg.update().catch(() => {});
+              }
+            });
+          })
+          .catch(() => {
+            // Safe fallback when previewed in restricted sandbox or file://
+          });
       } catch (_) {
         // Ignore
       }
